@@ -9,6 +9,16 @@ Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain 
 
 One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps, GMGN, and Cielo trace your funding hop and copy-bots front-run every follow-on entry. BlindFill BNB splits cash clearing from DEX execution: your USDC stays self-custodial in **NEAR Confidential Intents** (`intents.far`), and a Phala Cloud **Intel TDX** solver (`solver.unrealized.trade`) fills the Four.meme or PancakeSwap buy from its own BNB float straight into a fresh, zero-history BSC wallet (`W_k`, `m/44'/60'/0'/0/k`) derived on your device.
 
+## Live Product Screenshots
+
+![BlindFill BNB live MVP terminal](docs/screenshots/mvp-terminal.png)
+
+| Four.meme Curves & AI / CLI Dock | Live Intel TDX & Zero-Custody Inspector |
+| --- | --- |
+| ![Four.meme filter and AI/CLI dock](docs/screenshots/fourmeme-ai-cli.png) | ![Zero-Custody Intel TDX panel](docs/screenshots/zero-custody-tdx.png) |
+
+![Architecture, Threat Model, and Verified Mainnet BscScan Receipts](docs/screenshots/architecture-sdk.png)
+
 ## Verify Everything in 30 Seconds
 
 No wallet connect or funds needed. Run these directly against production and this repo:

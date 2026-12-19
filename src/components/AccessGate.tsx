@@ -59,9 +59,9 @@ export function AccessGate(props: {
         props.onAuthenticated(session);
         setCode("");
       } else {
-        const normalizedRoot = rootHex.trim().replace(/^0x/, "").toLowerCase();
-        if (!/^[0-9a-f]{64}$/.test(normalizedRoot)) {
-          setError("Root seed must be a 64-character hex string (32 bytes).");
+        const normalizedRoot = rootHex.trim().replace(/^0x/i, "").toLowerCase();
+        if (!/^(?:[0-9a-f]{64}|[0-9a-f]{128})$/.test(normalizedRoot)) {
+          setError("Root seed must be a 64- or 128-character hex string.");
           setBusy(false);
           return;
         }

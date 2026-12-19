@@ -7,7 +7,7 @@ const STORE_CUSTOM_TOKENS = "bf_bnb_custom_tokens_v1";
 const STORE_USE_DIRECT_RPC = "bf_bnb_direct_rpc_v1";
 const STORE_BETA_ROOT_HEX = "bf_bnb_beta_root_v1";
 
-const HEX_64_RE = /^[0-9a-f]{64}$/i;
+const ROOT_HEX_RE = /^(?:[0-9a-f]{64}|[0-9a-f]{128})$/i;
 
 function getSafeStorage(): Storage | null {
   try {
@@ -130,7 +130,7 @@ export function loadSavedBetaRootHex(): string | null {
   if (!store) return null;
   try {
     const raw = store.getItem(STORE_BETA_ROOT_HEX)?.trim() ?? "";
-    return HEX_64_RE.test(raw) ? raw.toLowerCase() : null;
+    return ROOT_HEX_RE.test(raw) ? raw.toLowerCase() : null;
   } catch {
     return null;
   }
@@ -138,7 +138,7 @@ export function loadSavedBetaRootHex(): string | null {
 
 export function saveBetaRootHex(rootHex: string): void {
   const clean = rootHex.trim().toLowerCase();
-  if (!HEX_64_RE.test(clean)) return;
+  if (!ROOT_HEX_RE.test(clean)) return;
   const store = getSafeStorage();
   if (!store) return;
   try {

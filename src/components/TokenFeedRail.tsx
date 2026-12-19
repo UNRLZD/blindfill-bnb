@@ -5,14 +5,14 @@ import { logoProxyUrl, type CatalogToken } from "../api.js";
 import { lookupBep20Token } from "../lib/api.js";
 import "../styles/poc.css";
 
-export type BnbVenueFilter = "all" | "fourmeme" | "pancakeswap";
+export type BnbVenueFilter = "all" | "fourmeme" | "pancakeswap" | "flap";
 
 export const CHAIN_META: Record<ChainId, { label: string; short: string; icon: string; dexName: string }> = {
-  solana: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS" },
-  base: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS" },
-  robinhood: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS" },
+  solana: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
+  base: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
+  robinhood: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
   near: { label: "NEAR Intents", short: "NEAR", icon: "/chains/near.svg", dexName: "NEAR Intents" },
-  bnb: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS" },
+  bnb: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
 };
 
 const GENERIC_DEX_PLACEHOLDER_RE = /\b(?:SOL|BASE|HOOD|BNB|NEAR|Robinhood|Base|Solana)\s+DEX\b/i;
@@ -25,10 +25,22 @@ export function isFourMemeToken(t: CatalogToken): boolean {
   );
 }
 
+export function isFlapToken(t: CatalogToken): boolean {
+  return !isFourMemeToken(t) && t.venue.toLowerCase().includes("flap");
+}
+
 export function matchesBnbVenue(t: CatalogToken, filter: BnbVenueFilter): boolean {
   if (filter === "all") return true;
   if (filter === "fourmeme") return isFourMemeToken(t);
-  return !isFourMemeToken(t) || t.venue.toLowerCase().includes("pancake") || t.venue.toLowerCase().includes("pcs");
+  if (filter === "flap") return isFlapToken(t);
+  return !isFourMemeToken(t) && !isFlapToken(t);
+}
+
+export function resolveVenueLogo(venue?: string): string {
+  const v = (venue ?? "").toLowerCase();
+  if (v.includes("four")) return "/logos/fourmeme.png";
+  if (v.includes("flap")) return "/logos/flap.png";
+  return "/logos/pancakeswap.png";
 }
 
 export function resolveTokenSymbolGlyph(symbol: string): { readonly glyph: string; readonly isEmoji: boolean } {
@@ -70,10 +82,11 @@ export function resolveStepperDexLabel(chain: ChainId, venue?: string): string {
   return exact;
 }
 
-export const VENUE_FILTER_OPTIONS: readonly { id: BnbVenueFilter; label: string }[] = [
+export const VENUE_FILTER_OPTIONS: readonly { id: BnbVenueFilter; label: string; icon?: string }[] = [
   { id: "all", label: "All" },
-  { id: "fourmeme", label: "Four.meme" },
-  { id: "pancakeswap", label: "PancakeSwap" },
+  { id: "fourmeme", label: "Four.meme", icon: "/logos/fourmeme.png" },
+  { id: "pancakeswap", label: "PancakeSwap", icon: "/logos/pancakeswap.png" },
+  { id: "flap", label: "Flap", icon: "/logos/flap.png" },
 ];
 
 export function formatCompactUsd(n: number | undefined): string {
@@ -230,6 +243,15 @@ export function TokenFeedRail(props: {
             className={`rail-filter-btn ${venueFilter === f.id ? "active" : ""}`}
             onClick={() => setVenueFilter(f.id)}
           >
+            {f.icon && (
+              <img
+                src={f.icon}
+                alt=""
+                width={13}
+                height={13}
+                className="venue-pill-ico"
+              />
+            )}
             <span>{f.label}</span>
           </button>
         ))}

@@ -251,5 +251,20 @@ describe("Cloudflare Pages edge proxy allowlist", () => {
       request: new Request("https://bnb.unrealized.trade/api/healthz"),
     });
     expect(okRes.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+    );
+    const fmLogo = await onRequest({
+      request: new Request(
+        "https://bnb.unrealized.trade/api/v1/logo-proxy?url=https%3A%2F%2Fstatic.four.meme%2Fmarket%2Fsample.png",
+      ),
+    });
+    expect(fmLogo.status).toBe(200);
+    expect(fmLogo.headers.get("content-type")).toBe("image/png");
+    expect(fmLogo.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
   });
 });

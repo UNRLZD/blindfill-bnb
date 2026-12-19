@@ -89,7 +89,16 @@ export function LoginModal(props: {
           Sign in to trade privately
         </h2>
         <p className="login-modal-sub">
-          Enter a pre-funded BNB Chain demo invite code. No wallet connect required.
+          Enter a pre-funded BNB Chain demo code (no wallet connect needed). HackQuest judges: use a code from our submission notes, or DM{" "}
+          <a
+            href="https://t.me/cudam321"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "#f4f4f2", textDecoration: "underline", textUnderlineOffset: "2px" }}
+          >
+            @cudam321
+          </a>{" "}
+          for an instant code.
         </p>
 
         <form onSubmit={handleSubmit} className="login-modal-form">
@@ -125,8 +134,26 @@ export function LoginModal(props: {
         )}
 
         <div className="login-modal-foot">
-          <img src="/chains/bnb.svg" alt="" width={14} height={14} />
-          <span>Four.meme &amp; PancakeSwap · NEAR Confidential Intents · Intel TDX</span>
+          <span className="login-modal-stack">
+            <img src="/chains/bnb.svg" alt="BNB" width={14} height={14} />
+            <span>BNB</span>
+          </span>
+          <span className="login-modal-stack">
+            <img src="/logos/fourmeme.png" alt="Four.meme" width={14} height={14} className="venue-pill-ico" />
+            <span>Four.meme</span>
+          </span>
+          <span className="login-modal-stack">
+            <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={14} height={14} className="venue-pill-ico" />
+            <span>PancakeSwap</span>
+          </span>
+          <span className="login-modal-stack">
+            <img src="/logos/flap.png" alt="Flap" width={14} height={14} className="venue-pill-ico" />
+            <span>Flap</span>
+          </span>
+          <span className="login-modal-stack">
+            <img src="/logos/near-intents.jpg" alt="NEAR Intents" width={14} height={14} className="venue-pill-ico" />
+            <span>NEAR Intents</span>
+          </span>
         </div>
       </div>
     </div>

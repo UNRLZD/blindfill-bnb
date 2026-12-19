@@ -146,6 +146,10 @@ describe("UNRLZD BlindFill BNB UI", () => {
     expect(html).toContain("All");
     expect(html).toContain("Four.meme");
     expect(html).toContain("PancakeSwap");
+    expect(html).toContain("Flap");
+    expect(html).toContain("/logos/fourmeme.png");
+    expect(html).toContain("/logos/pancakeswap.png");
+    expect(html).toContain("/logos/flap.png");
     expect(html).toContain("🛡️");
     expect(html).toContain("is-emoji");
     expect(html).toContain("68.4% curve");

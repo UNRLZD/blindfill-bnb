@@ -843,6 +843,18 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
 }
 
 export async function fetchCatalog(): Promise<CatalogToken[]> {
+  try {
+    const enriched = await fetch(`${SOLVER_URL}/bnb-catalog`);
+    if (enriched.ok) {
+      const ej = (await enriched.json()) as { tokens?: CatalogToken[] };
+      const rows = (ej.tokens ?? [])
+        .filter((t) => t.chain === "bnb")
+        .map((t) => ({ ...t, executable: t.executable ?? true }));
+      if (rows.length > 0) return rows;
+    }
+  } catch {
+    // Fall back to direct solver /v1/tokens in local dev or if edge catalog is unavailable
+  }
   const r = await fetch(`${SOLVER_URL}/v1/tokens`);
   if (!r.ok) throw new Error(`Token catalog HTTP ${r.status}`);
   const j = (await r.json()) as { tokens: CatalogToken[] };

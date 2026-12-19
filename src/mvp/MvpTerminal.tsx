@@ -32,6 +32,7 @@ import {
 import { FooterLinks } from "../components/FooterLinks.js";
 import type { ExecMode, LastExecutionBanner } from "../components/MvpTrenches.js";
 import { SettlementNotice } from "../components/SettlementNotice.js";
+import { resolveVenueLogo } from "../components/TokenFeedRail.js";
 import type { ErrorStage } from "../lib/formatError.js";
 import "../styles/tokens.css";
 import "../styles/mvp.css";
@@ -651,13 +652,21 @@ export function MvpTerminal(props: MvpTerminalProps) {
                       <span className="mvp-hdr-name">{token.name}</span>
                       <span className="mvp-hdr-bar">|</span>
                       <span className="mvp-hdr-venue-badge num" data-testid="mvp-venue-badge">
-                        <img src="/chains/bnb.svg" alt="" width={11} height={11} />
+                        <img
+                          src={resolveVenueLogo(token.venue)}
+                          alt=""
+                          width={13}
+                          height={13}
+                          className="venue-pill-ico"
+                        />
                         <span>
                           {typeof token.bondingProgressPct === "number" &&
                           Number.isFinite(token.bondingProgressPct) &&
                           token.bondingProgressPct < 100
                             ? `Four.meme Bonding Curve · ${token.bondingProgressPct.toFixed(1)}%`
-                            : token.venue || "PancakeSwap"}
+                            : token.venue === "Flap"
+                              ? "Flap · PancakeSwap"
+                              : token.venue || "PancakeSwap"}
                         </span>
                       </span>
                       {insights?.createdAtMs && (

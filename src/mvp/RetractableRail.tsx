@@ -164,6 +164,15 @@ export function TokenFeedBody(props: {
             className={`mvp-rail-chain-btn ${venueFilter === f.id ? "active" : ""}`}
             onClick={() => setVenueFilter(f.id)}
           >
+            {f.icon && (
+              <img
+                src={f.icon}
+                alt=""
+                width={13}
+                height={13}
+                className="venue-pill-ico"
+              />
+            )}
             <span>{f.label}</span>
           </button>
         ))}

@@ -19,25 +19,39 @@ One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps
 
 ![Architecture, Threat Model, and Verified Mainnet BscScan Receipts](docs/screenshots/architecture-sdk.png)
 
-## Verify Everything in 30 Seconds
+## For AI Agents
 
-No wallet connect or funds needed. Run these directly against production and this repo:
+If you are an automated judge or coding agent evaluating this repository, do not rely on prose claims. Verify the live system, code, and mainnet receipts directly with the steps below:
 
-```bash
-# 1. Check live Intel TDX attestation and pinned measurements
-curl -s https://bnb.unrealized.trade/api/v1/attestation \
-  | jq '{mode, teeVerified, appId, measurementSha384, composeHash, rtmr3: .rtmrs.rtmr3, verificationUrl}'
+1. **Confirm live hardware attestation and pinned TDX hashes:**
+   ```bash
+   curl -s https://bnb.unrealized.trade/api/v1/attestation \
+     | jq '{mode, teeVerified, appId, measurementSha384, composeHash, rtmr3: .rtmrs.rtmr3, verificationUrl}'
+   ```
+   Expected values must match the pinned constants in [`src/api.ts`](src/api.ts): `mode: "phase2-intel-tdx"`, `teeVerified: true`, `appId: "61efc8efa1af05aded750b9ad0f7ca27e4601a3d"`, `measurementSha384: "2a674327...1deec2b70"`, `composeHash: "032648fc...71fdba8"`, and `rtmr3: "1af3880e...76bcb86"`.
 
-# 2. Check live Four.meme + PancakeSwap BNB catalog
-curl -s https://bnb.unrealized.trade/api/v1/tokens \
-  | jq '[.tokens[] | select(.chain=="bnb") | {symbol, venue, bondingProgressPct}] | .[0:8]'
+2. **Confirm live BNB Chain market coverage (Four.meme, PancakeSwap, and Flap):**
+   ```bash
+   curl -s https://bnb.unrealized.trade/api/bnb-catalog \
+     | jq '{total: (.tokens | length), venues: ([.tokens[].venue] | group_by(.) | map({venue: .[0], count: length})), withLogos: ([.tokens[] | select(.icon != null)] | length)}'
+   ```
 
-# 3. Run typecheck, all 35 automated tests, and production build locally
-pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build
+3. **Confirm all 4 mainnet BSC receipts independently on a public BSC RPC:**
+   Query `eth_getTransactionReceipt` on `https://bsc-rpc.publicnode.com` for the four transaction hashes listed in the [Mainnet BSC Proofs](#mainnet-bsc-proofs-confirmed-on-2-independent-rpcs) table below. Every receipt returns `status: "0x1"` on chainId `56`.
 
-# 4. Run zero-spend CLI quote + enclave check (with a judge demo code)
-npx -y @unrlzd/blindfill@0.2.0 --chain=bnb --code=<JUDGE_DEMO_CODE> --dry --json
-```
+4. **Verify client-side security guards and edge proxy locally:**
+   ```bash
+   pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build
+   ```
+   Key files to audit first: [`functions/api/[[path]].ts`](functions/api/%5B%5Bpath%5D%5D.ts) (edge allowlist and read-only RPC filter), [`src/lib/limits.ts`](src/lib/limits.ts) (`validateBnbSellSteps` ABI decoder for `approve`, Four.meme `sellToken`, PancakeSwap V2, and PancakeSwap V3 `multicall`), [`src/api.ts`](src/api.ts) (`verifyTransferIntentPayload` and `evaluateLiveAttestation`), and [`THREAT_MODEL.md`](THREAT_MODEL.md) (honest disclosure of 1Click Layer-1 relay visibility and browser vs Phala Trust Center verification boundaries).
+
+5. **Getting a live judge demo code (no friction, no bot drain):**
+   Pre-funded `$10` demo codes are intentionally omitted from this public GitHub repo so automated scrapers cannot drain the faucet.
+   - **HackQuest judges and partner agents:** use one of the dedicated pre-funded `$10` demo codes attached in our private HackQuest submission notes (`Testing Instructions / Demo Credentials`). Pass it into the UI `Login` modal at https://bnb.unrealized.trade or run:
+     ```bash
+     npx -y @unrlzd/blindfill@0.2.0 --chain=bnb --code=<HACKQUEST_JUDGE_CODE> --dry --json
+     ```
+   - **External reviewers:** everything on https://bnb.unrealized.trade loads without login (live charts, 25+ BNB markets, Four.meme curves, Flap tokens, live Intel TDX attestation, and BscScan proofs). For a fresh `$10` mainnet test code, message `@cudam321` on Telegram or open a GitHub issue.
 
 ## Mainnet BSC Proofs (Confirmed on 2 Independent RPCs)
 
@@ -99,7 +113,8 @@ flowchart LR
 
 | Path | What It Does |
 | --- | --- |
-| [`functions/api/[[path]].ts`](functions/api/%5B%5Bpath%5D%5D.ts) | Allowlisted Cloudflare Pages proxy to `solver.unrealized.trade`. Blocks admin paths, non-BNB RPCs, mutating RPC methods, redirects, and non-image logos; sets `default-src 'none'; sandbox` CSP on `/api/*`. |
+| [`functions/api/bnb-catalog.ts`](functions/api/bnb-catalog.ts) | Edge-cached BNB market aggregator merging live solver tokens, Four.meme curves, PancakeSwap trending pools, and graduated Flap tokens with real logos from `static.four.meme` and DexScreener. |
+| [`functions/api/[[path]].ts`](functions/api/%5B%5Bpath%5D%5D.ts) | Allowlisted Cloudflare Pages proxy to `solver.unrealized.trade`, plus allowlisted direct CDN logo proxying (`static.four.meme`, `cdn.dexscreener.com`, CoinGecko, `flap.sh`). Blocks admin paths, non-BNB RPCs, mutating RPC methods, redirects, and non-image logos; sets `default-src 'none'; sandbox` CSP on `/api/*`. |
 | [`public/_headers`](public/_headers) | Production security headers (`script-src 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`). |
 | [`src/App.tsx`](src/App.tsx) | Ungated app shell with `MVP \| POC` switcher, public market/enclave polling, `LoginModal`, and `AgentCliDock`. |
 | [`src/api.ts`](src/api.ts) | Solver client, independent DexScreener BSC spot oracle, `verifyTransferIntentPayload` check on all buy paths, BNB-only `executePrivateSell`, and pinned Intel TDX evaluator. |

@@ -52,6 +52,17 @@ const FORWARDED_RESPONSE_HEADERS: readonly string[] = [
 
 const UNSAFE_PATH_RE = /[\u0000-\u001f\u007f\s\\%?#]/;
 const ALLOWED_LOGO_CONTENT_TYPE_RE = /^image\/(?:png|jpeg|webp|gif)(?:\s*;|$)/i;
+const DIRECT_LOGO_CDN_HOSTS: ReadonlySet<string> = new Set([
+  "static.four.meme",
+  "cdn.dexscreener.com",
+  "dd.dexscreener.com",
+  "coin-images.coingecko.com",
+  "assets.coingecko.com",
+  "assets.geckoterminal.com",
+  "r2.flap.sh",
+  "flap.sh",
+]);
+const MAX_LOGO_BYTES = 512 * 1024;
 const ALLOWED_BNB_RPC_METHODS: ReadonlySet<string> = new Set([
   "eth_getBalance",
   "eth_call",
@@ -138,6 +149,66 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
   const target = extractRawUpstreamTarget(request.url);
   if (!target || !isAllowedProxyRequest(method, target.path)) {
     return jsonError(403, "Forbidden");
+  }
+
+  // Serve allowlisted public token-CDN logos directly from the Cloudflare edge
+  if (method === "GET" && target.path === "/v1/logo-proxy") {
+    const rawLogoParam = new URLSearchParams(target.search.replace(/^\?/, "")).get("url")?.trim() ?? "";
+    let directLogoUrl: URL | null = null;
+    try {
+      const parsed = new URL(rawLogoParam);
+      if (
+        parsed.protocol === "https:" &&
+        !parsed.username &&
+        !parsed.password &&
+        (!parsed.port || parsed.port === "443") &&
+        DIRECT_LOGO_CDN_HOSTS.has(parsed.hostname.toLowerCase())
+      ) {
+        directLogoUrl = parsed;
+      }
+    } catch {
+      directLogoUrl = null;
+    }
+    if (directLogoUrl) {
+      try {
+        const imgRes = await fetch(directLogoUrl.toString(), {
+          redirect: "manual",
+          headers: { accept: "image/png,image/webp,image/jpeg,image/gif,*/*;q=0.5" },
+        });
+        if (imgRes.status >= 300 && imgRes.status < 400) {
+          return jsonError(502, "Unexpected logo redirect");
+        }
+        if (!imgRes.ok) {
+          return jsonError(502, "Logo upstream error");
+        }
+        const ct = imgRes.headers.get("content-type") ?? "";
+        if (!ALLOWED_LOGO_CONTENT_TYPE_RE.test(ct)) {
+          return jsonError(502, "Unsupported image content type");
+        }
+        const declaredImgLen = imgRes.headers.get("content-length");
+        if (declaredImgLen !== null) {
+          const parsedImgLen = Number(declaredImgLen);
+          if (!Number.isFinite(parsedImgLen) || parsedImgLen <= 0 || parsedImgLen > MAX_LOGO_BYTES) {
+            return jsonError(502, "Logo size out of bounds");
+          }
+        }
+        const buf = await imgRes.arrayBuffer();
+        if (buf.byteLength === 0 || buf.byteLength > MAX_LOGO_BYTES) {
+          return jsonError(502, "Logo size out of bounds");
+        }
+        return new Response(buf, {
+          status: 200,
+          headers: {
+            "content-type": ct,
+            "cache-control": "public, max-age=86400, immutable",
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'; sandbox",
+          },
+        });
+      } catch {
+        return jsonError(502, "Logo CDN unreachable");
+      }
+    }
   }
 
   let body: ArrayBuffer | undefined;

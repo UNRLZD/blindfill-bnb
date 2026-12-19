@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, Check, Code2, Copy, ShieldCheck, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, Code2, Copy, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { AttestationReport } from "@unrlzd/blindfill";
 import { evaluateLiveAttestation, type RebalanceRoute } from "../api.js";
@@ -27,25 +27,34 @@ interface DestinationVenue {
   readonly name: string;
   readonly sub: string;
   readonly contract: string;
+  readonly icon: string;
 }
 
 const BNB_VENUES: readonly DestinationVenue[] = [
   {
-    name: "Four.meme Bonding Curve",
+    name: "Four.meme Curve",
     sub: "TokenManager2 · Fresh W",
     contract: "0x5c95…762b",
+    icon: "/logos/fourmeme.png",
   },
   {
-    name: "PancakeSwap V2 & V3",
+    name: "PancakeSwap V2/V3",
     sub: "SmartRouter · Fresh W",
     contract: "0x13f4…68Dd4",
+    icon: "/logos/pancakeswap.png",
+  },
+  {
+    name: "Flap Graduated",
+    sub: "Flap.sh → PCS · Fresh W",
+    contract: "0xe2cE…9De0",
+    icon: "/logos/flap.png",
   },
 ];
 
 const LIVE_SPECS = [
   { label: "Enclave", value: "Attested Intel TDX Enclave (Phala dstack) live on mainnet" },
   { label: "Four.meme Curve", value: "TokenManager2 (0x5c95…762b) + Helper3 bonding-curve fills" },
-  { label: "PancakeSwap", value: "V2 & V3 SmartRouter fallback for graduated & spot BEP-20" },
+  { label: "PancakeSwap & Flap", value: "V2/V3 SmartRouter for graduated Four.meme, Flap & BSC tokens" },
   { label: "Settlement", value: "$0.000 private intents.far fee · 0 public deposit links" },
   { label: "Sell Guards", value: "Local ABI decode of approve, sellToken, PCS V2 & V3 multicall" },
   { label: "Developer SDK", value: "@unrlzd/blindfill@0.2.0 + bottom-right AI / CLI dock" },
@@ -82,21 +91,25 @@ const VERIFIED_MAINNET_PROOFS = [
   {
     label: "Four.meme Curve Buy (BLIQ · 12.7%)",
     meta: "5.63s · Block 140262889",
+    icon: "/logos/fourmeme.png",
     txHash: "0xe570401af2326cbe92b33851eb21d8fa684d8b0b23d5ffa10c8bfb58aaf5d2ca",
   },
   {
     label: "Four.meme 100% Exit (BLIQ → USDC)",
     meta: "8.04s · 0 BLIQ left",
+    icon: "/logos/fourmeme.png",
     txHash: "0x925919bd5f5a9317719fd6dfcec639e97dba9f84cec999bedba2e47cbc2d5690",
   },
   {
     label: "PancakeSwap Spot Buy (CAKE)",
     meta: "4.62s · Block 140262703",
+    icon: "/logos/pancakeswap.png",
     txHash: "0x45c0e8fa637017e4964d568143e3e004d179c50f6dacc1a45d962c5c58b97fc6",
   },
   {
     label: "PancakeSwap 100% Exit (CAKE → USDC)",
     meta: "7.73s · 0 CAKE left",
+    icon: "/logos/pancakeswap.png",
     txHash: "0xa35948039d6c57aa2d4cd27c5a58ec8c715657f96e92582dd587b59a9ca8a7d5",
   },
 ] as const;
@@ -331,7 +344,7 @@ export function SdkPreviewTab(props: {
 
             {/* RIGHT DESTINATION 1: Four.meme TokenManager2 */}
             <rect x="898" y="47" width="202" height="70" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
-            <image href="/chains/bnb.svg" x="910" y="64" width="20" height="20" />
+            <image href="/logos/fourmeme.png" x="910" y="64" width="20" height="20" />
             <text x="938" y="72" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Four.meme Curve
             </text>
@@ -344,7 +357,7 @@ export function SdkPreviewTab(props: {
 
             {/* RIGHT DESTINATION 2: PancakeSwap V2/V3 */}
             <rect x="898" y="135" width="202" height="70" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
-            <image href="/chains/bnb.svg" x="910" y="152" width="20" height="20" />
+            <image href="/logos/pancakeswap.png" x="910" y="152" width="20" height="20" />
             <text x="938" y="160" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               PancakeSwap V2/V3
             </text>
@@ -355,11 +368,11 @@ export function SdkPreviewTab(props: {
               Graduated &amp; Spot BEP-20
             </text>
 
-            {/* RIGHT DESTINATION 3: Fresh Derived BSC Wallet */}
+            {/* RIGHT DESTINATION 3: Flap Graduated & Fresh W_k */}
             <rect x="898" y="223" width="202" height="70" rx="8" fill="#0d0d0d" stroke="rgba(255,255,255,0.24)" strokeDasharray="3 3" />
-            <image href="/chains/bnb.svg" x="910" y="240" width="20" height="20" />
+            <image href="/logos/flap.png" x="910" y="240" width="20" height="20" />
             <text x="938" y="248" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
-              Fresh BSC W_k
+              Flap → Fresh W_k
             </text>
             <text x="938" y="266" fill="#8f8f8d" fontSize="9.5" fontFamily="Chivo Mono, monospace">
               m/44&apos;/60&apos;/0&apos;/0/k · 0 prior txs
@@ -454,7 +467,7 @@ export function SdkPreviewTab(props: {
               {BNB_VENUES.map((v) => (
                 <div key={v.name} className="ep-hub-dest-tile">
                   <div className="ep-hub-dest-tile-top">
-                    <img src="/chains/bnb.svg" alt="BNB Chain" width={17} height={17} />
+                    <img src={v.icon} alt={v.name} width={17} height={17} className="venue-pill-ico" />
                     <span className="ep-hub-title">{v.name}</span>
                   </div>
                   <div className="ep-hub-dest-tile-sub num">
@@ -498,11 +511,15 @@ export function SdkPreviewTab(props: {
 
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
-            <span className="ep-proof-num num">2 Venues</span>
-            <Zap size={19} className="ep-ico-mono" strokeWidth={1.9} aria-hidden="true" />
+            <span className="ep-proof-num num">3 Venues</span>
+            <span className="ep-logo-stack">
+              <img src="/logos/fourmeme.png" alt="Four.meme" width={17} height={17} className="venue-pill-ico" />
+              <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={17} height={17} className="venue-pill-ico" />
+              <img src="/logos/flap.png" alt="Flap" width={17} height={17} className="venue-pill-ico" />
+            </span>
           </div>
-          <div className="ep-proof-label">Live BSC execution routes</div>
-          <div className="ep-proof-sub">Four.meme TokenManager2 &amp; PancakeSwap V2/V3</div>
+          <div className="ep-proof-label">Live BSC venues &amp; discovery</div>
+          <div className="ep-proof-sub">Four.meme curves, PancakeSwap V2/V3 &amp; Flap</div>
         </div>
       </section>
 
@@ -575,12 +592,16 @@ export function SdkPreviewTab(props: {
         <div className="ep-pillars-grid">
           <article className="ep-pillar">
             <div className="ep-pillar-mark">
-              <img src="/chains/bnb.svg" alt="BNB Chain" width={18} height={18} />
+              <span className="ep-logo-stack">
+                <img src="/logos/fourmeme.png" alt="Four.meme" width={18} height={18} className="venue-pill-ico" />
+                <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={18} height={18} className="venue-pill-ico" />
+                <img src="/logos/flap.png" alt="Flap" width={18} height={18} className="venue-pill-ico" />
+              </span>
               <span className="ep-pillar-meta num">BSC Mainnet (56)</span>
             </div>
-            <div className="ep-pillar-title">Four.meme &amp; PancakeSwap Native</div>
+            <div className="ep-pillar-title">Four.meme, PancakeSwap &amp; Flap</div>
             <p className="ep-pillar-copy">
-              Routes directly into Four.meme TokenManager2 bonding curves and PancakeSwap V2/V3 pools while keeping funding origins and wallet clusters off public BSC trackers.
+              Routes into Four.meme TokenManager2 bonding curves, PancakeSwap V2/V3 pools, and graduated Flap tokens while keeping wallet links off public BSC trackers.
             </p>
           </article>
 
@@ -749,7 +770,7 @@ export function SdkPreviewTab(props: {
                 {VERIFIED_MAINNET_PROOFS.map((proof) => (
                   <div key={proof.txHash} className="ep-kv-row">
                     <span className="ep-kv-left">
-                      <img src="/chains/bnb.svg" alt="" width={15} height={15} />
+                      <img src={proof.icon} alt="" width={15} height={15} className="venue-pill-ico" />
                       <span>{proof.label}</span>
                     </span>
                     <a

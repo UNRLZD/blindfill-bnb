@@ -3,6 +3,8 @@ const GECKO_FOURMEME_URL =
   "https://api.geckoterminal.com/api/v2/networks/bsc/dexes/four-meme/pools?include=base_token&page=1";
 const GECKO_BSC_TRENDING_URL =
   "https://api.geckoterminal.com/api/v2/networks/bsc/trending_pools?include=base_token&page=1";
+const GECKO_BSC_VOLUME_URL =
+  "https://api.geckoterminal.com/api/v2/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=1";
 const FLAP_BOARD_URL = "https://flap.sh/bnb/board";
 const DEXSCREENER_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens";
 const FOURMEME_TOKEN_URL = "https://four.meme/meme-api/v1/private/token/get/v2?address=";
@@ -303,15 +305,19 @@ async function enrichMissingIcons(tokens: EnrichedBnbToken[]): Promise<EnrichedB
 }
 
 export async function buildEnrichedBnbCatalog(): Promise<EnrichedBnbToken[]> {
-  const [solverTokens, geckoFourJson, geckoBscJson, flapTokens] = await Promise.all([
+  const [solverTokens, geckoFourJson, geckoBscJson, geckoVolJson, flapTokens] = await Promise.all([
     fetchSolverBnbTokens(),
     safeFetchJson<GeckoPoolResponse>(GECKO_FOURMEME_URL, 4_500),
     safeFetchJson<GeckoPoolResponse>(GECKO_BSC_TRENDING_URL, 4_500),
+    safeFetchJson<GeckoPoolResponse>(GECKO_BSC_VOLUME_URL, 4_500),
     fetchFlapGraduatedTokens(),
   ]);
 
   const fourExtra = parseGeckoPools(geckoFourJson, "Four.meme", true).slice(0, 12);
-  const pcsExtra = parseGeckoPools(geckoBscJson, "PancakeSwap", false).slice(0, 14);
+  const pcsExtra = [
+    ...parseGeckoPools(geckoBscJson, "PancakeSwap", false),
+    ...parseGeckoPools(geckoVolJson, "PancakeSwap", false),
+  ].slice(0, 22);
 
   const byAddr = new Map<string, EnrichedBnbToken>();
   const flapAddrSet = new Set(flapTokens.map((t) => t.address));

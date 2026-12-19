@@ -21,6 +21,11 @@ import {
   computeFittingStealthSplits,
 } from "./lib/buyLimits.js";
 import { loginBetaInvite as loginBetaInviteCore } from "./lib/api.js";
+import {
+  VERIFIED_FLAP_ADDRS,
+  VERIFIED_FLAP_ADDR_SET,
+  VERIFIED_PCS_MEME_ADDRS,
+} from "./lib/bnbCatalogSeeds.js";
 import { validateBnbQuoteOverhead, validateBnbSellSteps } from "./lib/limits.js";
 import type { AuthSession } from "./lib/types.js";
 import { formatUserError } from "./lib/formatError.js";
@@ -842,25 +847,116 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
   };
 }
 
+async function fetchBrowserSeedTokens(): Promise<CatalogToken[]> {
+  try {
+    const seeds = [...VERIFIED_FLAP_ADDRS, ...VERIFIED_PCS_MEME_ADDRS];
+    const r = await fetch(`https://api.dexscreener.com/tokens/v1/bsc/${seeds.join(",")}`, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!r.ok) return [];
+    const raw = (await r.json()) as unknown;
+    const pairs = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === "object" && Array.isArray((raw as { pairs?: unknown }).pairs)
+        ? (raw as { pairs: unknown[] }).pairs
+        : [];
+    const best = new Map<string, Record<string, unknown>>();
+    for (const item of pairs) {
+      if (!item || typeof item !== "object") continue;
+      const p = item as Record<string, unknown>;
+      if (p.chainId !== "bsc") continue;
+      if (String(p.dexId ?? "").toLowerCase() !== "pancakeswap") continue;
+      const base = p.baseToken as { address?: string } | undefined;
+      const addr = base?.address?.trim().toLowerCase();
+      if (!addr || !/^0x[0-9a-f]{40}$/i.test(addr)) continue;
+      const liq = Number((p.liquidity as { usd?: number } | undefined)?.usd ?? 0);
+      const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
+      if (liq < (isFlap ? 5_000 : 50_000)) continue;
+      const prev = best.get(addr);
+      const prevLiq = Number((prev?.liquidity as { usd?: number } | undefined)?.usd ?? 0);
+      if (!prev || liq > prevLiq) best.set(addr, p);
+    }
+    const out: CatalogToken[] = [];
+    for (const [addr, p] of best) {
+      const base = p.baseToken as { symbol?: string; name?: string } | undefined;
+      const priceUsd = Number(p.priceUsd ?? 0);
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+      const sym = base?.symbol?.trim() || "TOKEN";
+      const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
+      const rawImg = (p.info as { imageUrl?: string } | undefined)?.imageUrl?.trim();
+      const icon = rawImg && rawImg.startsWith("https://") && !rawImg.includes("missing.png") ? rawImg : undefined;
+      out.push({
+        chain: "bnb",
+        address: addr,
+        symbol: sym,
+        name: base?.name?.trim() || sym,
+        decimals: 18,
+        priceUsd,
+        liquidityUsd: Number((p.liquidity as { usd?: number } | undefined)?.usd ?? 0),
+        vol24hUsd: Number((p.volume as { h24?: number } | undefined)?.h24 ?? 0),
+        mcapUsd: Number(p.marketCap ?? p.fdv ?? 0),
+        change5mPct: Number((p.priceChange as { m5?: number } | undefined)?.m5 ?? 0),
+        change24hPct: Number((p.priceChange as { h24?: number } | undefined)?.h24 ?? 0),
+        icon,
+        venue: isFlap ? "Flap" : "PancakeSwap",
+        verifiedPool: isFlap,
+        executable: true,
+      });
+    }
+    out.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function mergeCatalogTokens(base: readonly CatalogToken[], extra: readonly CatalogToken[]): CatalogToken[] {
+  const byAddr = new Map<string, CatalogToken>();
+  for (const t of base) {
+    byAddr.set(t.address.toLowerCase(), t);
+  }
+  for (const e of extra) {
+    const key = e.address.toLowerCase();
+    const cur = byAddr.get(key);
+    if (!cur) {
+      byAddr.set(key, e);
+    } else if (e.icon && !cur.icon) {
+      byAddr.set(key, { ...cur, icon: e.icon });
+    }
+  }
+  return Array.from(byAddr.values()).slice(0, 36);
+}
+
 export async function fetchCatalog(): Promise<CatalogToken[]> {
+  let rows: CatalogToken[] = [];
   try {
     const enriched = await fetch(`${SOLVER_URL}/bnb-catalog`);
     if (enriched.ok) {
       const ej = (await enriched.json()) as { tokens?: CatalogToken[] };
-      const rows = (ej.tokens ?? [])
+      rows = (ej.tokens ?? [])
         .filter((t) => t.chain === "bnb")
         .map((t) => ({ ...t, executable: t.executable ?? true }));
-      if (rows.length > 0) return rows;
     }
   } catch {
-    // Fall back to direct solver /v1/tokens in local dev or if edge catalog is unavailable
+    // Fall back to direct solver /v1/tokens below
   }
-  const r = await fetch(`${SOLVER_URL}/v1/tokens`);
-  if (!r.ok) throw new Error(`Token catalog HTTP ${r.status}`);
-  const j = (await r.json()) as { tokens: CatalogToken[] };
-  return (j.tokens ?? [])
-    .filter((t) => t.chain === "bnb")
-    .map((t) => ({ ...t, executable: t.executable ?? true }));
+  if (rows.length === 0) {
+    const r = await fetch(`${SOLVER_URL}/v1/tokens`);
+    if (!r.ok) throw new Error(`Token catalog HTTP ${r.status}`);
+    const j = (await r.json()) as { tokens: CatalogToken[] };
+    rows = (j.tokens ?? [])
+      .filter((t) => t.chain === "bnb")
+      .map((t) => ({ ...t, executable: t.executable ?? true }));
+  }
+  const hasFlap = rows.some((t) => t.venue === "Flap");
+  if (rows.length < 22 || !hasFlap) {
+    const browserSeeds = await fetchBrowserSeedTokens();
+    if (browserSeeds.length > 0) {
+      return mergeCatalogTokens(rows, browserSeeds);
+    }
+  }
+  return rows;
 }
 
 const DEXSCREENER_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens";

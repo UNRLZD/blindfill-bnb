@@ -17,6 +17,31 @@ export const SLIPPAGE_PRESETS_BPS = [100, 300, 500, 1000] as const;
 const MAX_NON_SWEEP_VALUE_WEI = 100_000_000_000_000n; // 0.0001 BNB
 const MAX_SWEEP_VALUE_WEI = 5_000_000_000_000_000_000n; // 5 BNB
 const MAX_BNB_SELL_STEPS = 5;
+const SEL_ERC20_APPROVE = "0x095ea7b3";
+const SEL_FOURMEME_SELL = "0x3e11741f";
+const SEL_PCS_V2_SWAP_EXACT_TOKENS = "0x791ac947";
+const SEL_PCS_V3_MULTICALL = "0xac9650d8";
+const FOURMEME_TM2_LOWER = "0x5c952063c7fc8610ffdb798152d69f0b9550762b";
+const PCS_V2_LOWER = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
+const PCS_V3_LOWER = "0x13f4ea83d0bd40e75c8222255bc855a974568dd4";
+
+function wordToAddress(dataHex: string, wordIndex: number): string | null {
+  const start = 10 + wordIndex * 64;
+  if (dataHex.length < start + 64) return null;
+  const word = dataHex.slice(start, start + 64);
+  if (!/^0{24}[0-9a-f]{40}$/.test(word)) return null;
+  return `0x${word.slice(24)}`;
+}
+
+function wordToBigInt(dataHex: string, wordIndex: number): bigint | null {
+  const start = 10 + wordIndex * 64;
+  if (dataHex.length < start + 64) return null;
+  try {
+    return BigInt(`0x${dataHex.slice(start, start + 64)}`);
+  } catch {
+    return null;
+  }
+}
 
 export type ValidationResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
@@ -302,18 +327,17 @@ export function validateBnbSellSteps(params: {
   readonly tokenAddress: string;
   readonly expectedSolverChainAddress?: string;
   readonly receivedSolverChainAddress?: string;
+  readonly maxApproveRaw?: bigint;
   readonly steps: readonly EvmSellStepLike[];
 }): ValidationResult {
   const expectedSolver = params.expectedSolverChainAddress?.trim().toLowerCase() ?? "";
   const receivedSolver = params.receivedSolverChainAddress?.trim().toLowerCase() ?? "";
 
-  if (expectedSolver) {
-    if (!receivedSolver || receivedSolver !== expectedSolver) {
-      return {
-        ok: false,
-        reason: `Refusing BNB sell with solverChainAddress "${params.receivedSolverChainAddress ?? ""}" != attested position solver "${params.expectedSolverChainAddress}"`,
-      };
-    }
+  if (!isValidEvmAddress(expectedSolver) || !isValidEvmAddress(receivedSolver) || receivedSolver !== expectedSolver) {
+    return {
+      ok: false,
+      reason: `Refusing BNB sell with solverChainAddress "${params.receivedSolverChainAddress ?? ""}" != attested position solver "${params.expectedSolverChainAddress ?? ""}"`,
+    };
   }
 
   if (params.chainId !== BSC_CHAIN_ID) {
@@ -331,6 +355,9 @@ export function validateBnbSellSteps(params: {
   if (!isValidEvmAddress(tokenLower)) {
     return { ok: false, reason: `Refusing BNB sell for invalid token address ${params.tokenAddress}` };
   }
+
+  let primarySweepCount = 0;
+  let bonusSweepCount = 0;
 
   for (const step of params.steps) {
     let val: bigint;
@@ -352,7 +379,14 @@ export function validateBnbSellSteps(params: {
     const isSweep = step.stepId === "sweep" || step.stepId === "sweep-bonus";
 
     if (isSweep) {
-      if (!isValidEvmAddress(receivedSolver) || targetLower !== receivedSolver) {
+      if (step.stepId === "sweep") {
+        primarySweepCount += 1;
+        if (primarySweepCount > 1) return { ok: false, reason: "Refusing BNB sell with duplicate sweep step" };
+      } else {
+        bonusSweepCount += 1;
+        if (bonusSweepCount > 2) return { ok: false, reason: "Refusing BNB sell with excessive sweep-bonus steps" };
+      }
+      if (targetLower !== receivedSolver) {
         return { ok: false, reason: `Refusing unverified BNB sweep step to ${step.to}` };
       }
       if (dataLower !== "" && dataLower !== "0x") {
@@ -368,8 +402,55 @@ export function validateBnbSellSteps(params: {
       return { ok: false, reason: `Refusing BNB sell step with unexpectedly large value ${step.value}` };
     }
 
-    if (targetLower !== tokenLower && !ALLOWED_BNB_ROUTERS.has(targetLower)) {
+    const selector = dataLower.slice(0, 10);
+    if (targetLower === tokenLower) {
+      if (selector !== SEL_ERC20_APPROVE) {
+        return { ok: false, reason: `Refusing non-approve call (${selector || "empty"}) on token contract` };
+      }
+      const spender = wordToAddress(dataLower, 0);
+      const approveAmt = wordToBigInt(dataLower, 1);
+      if (!spender || !ALLOWED_BNB_ROUTERS.has(spender)) {
+        return { ok: false, reason: `Refusing ERC-20 approve to unallowlisted spender ${spender ?? "invalid"}` };
+      }
+      if (approveAmt === null || (params.maxApproveRaw !== undefined && approveAmt > params.maxApproveRaw)) {
+        return { ok: false, reason: "Refusing ERC-20 approve exceeding requested sell amount" };
+      }
+      continue;
+    }
+
+    if (!ALLOWED_BNB_ROUTERS.has(targetLower)) {
       return { ok: false, reason: `Refusing BNB sell step targeting unallowlisted contract ${step.to}` };
+    }
+
+    if (targetLower === FOURMEME_TM2_LOWER) {
+      if (selector !== SEL_FOURMEME_SELL) {
+        return { ok: false, reason: `Refusing unexpected Four.meme selector ${selector}` };
+      }
+      const sellTok = wordToAddress(dataLower, 0);
+      const sellAmt = wordToBigInt(dataLower, 1);
+      if (sellTok !== tokenLower || sellAmt === null || (params.maxApproveRaw !== undefined && sellAmt > params.maxApproveRaw)) {
+        return { ok: false, reason: "Refusing Four.meme sellToken targeting mismatched token or amount" };
+      }
+      continue;
+    }
+
+    if (targetLower === PCS_V2_LOWER) {
+      if (selector !== SEL_PCS_V2_SWAP_EXACT_TOKENS) {
+        return { ok: false, reason: `Refusing unexpected PancakeSwap V2 selector ${selector}` };
+      }
+      const sellAmt = wordToBigInt(dataLower, 0);
+      const recipient = wordToAddress(dataLower, 3);
+      if (recipient !== receivedSolver) {
+        return { ok: false, reason: `Refusing PancakeSwap V2 swap recipient ${recipient ?? "invalid"} != solver` };
+      }
+      if (sellAmt === null || (params.maxApproveRaw !== undefined && sellAmt > params.maxApproveRaw)) {
+        return { ok: false, reason: "Refusing PancakeSwap V2 swap exceeding requested sell amount" };
+      }
+      continue;
+    }
+
+    if (targetLower === PCS_V3_LOWER && selector !== SEL_PCS_V3_MULTICALL) {
+      return { ok: false, reason: `Refusing unexpected PancakeSwap V3 selector ${selector}` };
     }
   }
 

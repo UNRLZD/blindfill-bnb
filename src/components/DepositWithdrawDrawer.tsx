@@ -360,7 +360,10 @@ export function DepositWithdrawDrawer(props: {
                 type="text"
                 className="input-mono"
                 value={wdDestAddr}
-                onChange={(e) => setWdDestAddr(e.target.value)}
+                onChange={(e) => {
+                  setWdDestAddr(e.target.value);
+                  setWdQuote(null);
+                }}
                 placeholder="0x..."
                 spellCheck={false}
               />

@@ -119,10 +119,16 @@ function buildChartStyles(): DeepPartial<Styles> {
       tickText: { ...tick, show: true },
     },
     yAxis: {
-      size: 76,
+      size: 94,
       axisLine: { show: false },
       tickLine: { show: false },
       tickText: { ...tick, marginStart: 8 },
+    },
+    indicator: {
+      tooltip: {
+        title: { color: "#6e6e6e", size: 11, family: MONO },
+        legend: { color: "#a3a3a3", size: 11, family: MONO },
+      },
     },
     separator: { size: 1, color: "#1e1e1e" },
     crosshair: {
@@ -193,7 +199,7 @@ export function CandleChart(props: {
   const onSettlementHealthRef = useRef(props.onSettlementHealth);
   onSettlementHealthRef.current = props.onSettlementHealth;
 
-  const [tf, setTf] = useState<CandleTimeframe>("15m");
+  const [tf, setTf] = useState<CandleTimeframe>("5m");
   const [rawBars, setRawBars] = useState<CandleBar[]>([]);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -202,7 +208,12 @@ export function CandleChart(props: {
   const pairTfKey = token ? `${token.address.toLowerCase()}:${tf}` : "";
 
   const klineBars = useMemo(() => toKlineBars(rawBars), [rawBars]);
-  barsRef.current = klineBars;
+  // Copy into mutable ref so SSE updates never mutate memoized klineBars in place
+  const prevKlineRef = useRef<KLineData[] | null>(null);
+  if (prevKlineRef.current !== klineBars) {
+    prevKlineRef.current = klineBars;
+    barsRef.current = klineBars.slice();
+  }
 
   // Mount klinecharts once on client
   useEffect(() => {
@@ -233,7 +244,7 @@ export function CandleChart(props: {
       },
     });
     chart.setSymbol({ ticker: "BNB", pricePrecision: 4, volumePrecision: 2 });
-    chart.setPeriod(TF_PERIOD["15m"]);
+    chart.setPeriod(TF_PERIOD["5m"]);
     chart.overrideYAxis({ paneId: "candle_pane", name: "bf_bnb_price" });
 
     chart.createIndicator(
@@ -241,6 +252,7 @@ export function CandleChart(props: {
         name: "VOL",
         id: "bf_vol_ind",
         paneId: "bf_vol_pane",
+        calcParams: [],
         styles: {
           bars: [
             {

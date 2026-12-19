@@ -195,7 +195,7 @@ describe("BlindFill BNB API & client cryptography", () => {
   it("signs beta auth challenge with valid Ed25519 signature and never transmits rootHex", async () => {
     const rootHex = "42".repeat(32);
     const expectedFar = deriveFarAccount(hexToBytes(rootHex));
-    const challenge = `blindfill-beta-auth:v1:beta-abc:${expectedFar.account.accountId}:deadbeef:9999999999999`;
+    const challenge = `blindfill-beta-auth:v1:beta-abc:${expectedFar.account.accountId}:${"ab".repeat(32)}:${Date.now() + 60_000}`;
     let challengeBody = "";
     let verifyBody = "";
 
@@ -242,6 +242,24 @@ describe("BlindFill BNB API & client cryptography", () => {
     expect(verifyBody).not.toContain(rootHex);
   });
 
+  it("refuses JSON or transfer-intent payloads passed as a beta login challenge (P0)", async () => {
+    const rootHex = "42".repeat(32);
+    const expectedFar = deriveFarAccount(hexToBytes(rootHex));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          challengeId: "chl_evil",
+          inviteId: "beta-abc",
+          farAccountId: expectedFar.account.accountId,
+          challenge: JSON.stringify({ verifying_contract: "intents.far", intents: [{ intent: "transfer" }] }),
+          expiresAtMs: Date.now() + 60_000,
+        }),
+        { status: 200 },
+      ),
+    );
+    await expect(loginBetaInvite("BETA-CODE-XYZ", rootHex)).rejects.toThrow(/challenge/i);
+  });
+
   it("injects x-beta-token header on BlindFillClient quote and fill calls under @unrlzd/blindfill 0.2.0", async () => {
     const rootHex = "55".repeat(32);
     const far = deriveFarAccount(hexToBytes(rootHex));
@@ -259,7 +277,27 @@ describe("BlindFill BNB API & client cryptography", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       const hdrs = new Headers(init?.headers);
-      seenAuth.push({ url, beta: hdrs.get("x-beta-token"), demo: hdrs.get("x-demo-token") });
+      if (url.endsWith("/v1/quote") || url.endsWith("/v1/fill")) {
+        seenAuth.push({ url, beta: hdrs.get("x-beta-token"), demo: hdrs.get("x-demo-token") });
+      }
+      if (url.endsWith("/v1/rpc-proxy/bnb")) {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x0" }), { status: 200 });
+      }
+      if (url.includes("api.dexscreener.com")) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "bsc",
+                baseToken: { address: "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82" },
+                priceUsd: "1.0",
+                liquidity: { usd: 500_000 },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
       if (url.endsWith("/v1/quote")) {
         return new Response(
           JSON.stringify({

@@ -98,13 +98,30 @@ export function App() {
   );
 
   const selectedToken = useMemo(() => {
-    if (tokens.length === 0) return null;
     if (selectedAddress) {
       const hit = tokens.find((t) => t.address.toLowerCase() === selectedAddress.toLowerCase());
       if (hit) return hit;
+      const openPos = positions.find(
+        (p) => !p.sold && p.tokenAddress.toLowerCase() === selectedAddress.toLowerCase(),
+      );
+      if (openPos) {
+        return {
+          chain: "bnb" as const,
+          address: openPos.tokenAddress,
+          symbol: openPos.tokenSymbol,
+          name: openPos.tokenSymbol,
+          decimals: openPos.decimals,
+          venue: openPos.venue ?? "PancakeSwap",
+          verifiedPool: true,
+          priceUsd: 0,
+          liquidityUsd: 0,
+          executable: true,
+          isCustomLookup: true,
+        };
+      }
     }
     return tokens[0] ?? null;
-  }, [tokens, selectedAddress]);
+  }, [tokens, selectedAddress, positions]);
 
   const evaluatedAttestation = useMemo(
     () => (attestation ? evaluateLiveAttestation(attestation) : null),
@@ -409,7 +426,7 @@ export function App() {
         });
         toast.success(
           applied.isFull
-            ? `Exited 100% ${params.position.tokenSymbol} (gas dust refunded)`
+            ? `Exited 100% ${params.position.tokenSymbol} — unused BNB gas dust returned`
             : `Sold ${applied.effectivePct}% ${params.position.tokenSymbol}`,
         );
         void refreshBalance();

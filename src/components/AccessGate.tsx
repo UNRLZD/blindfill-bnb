@@ -14,7 +14,7 @@ export function AccessGate(props: {
   const [mode, setMode] = useState<AuthMode>("demo_code");
   const [code, setCode] = useState("");
   const [rootHex, setRootHex] = useState(() => loadSavedBetaRootHex() ?? generateLocalRootHex());
-  const [rememberRoot, setRememberRoot] = useState(true);
+  const [rememberRoot, setRememberRoot] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

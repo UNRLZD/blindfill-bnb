@@ -27,7 +27,7 @@ export function TopBar(props: {
   const tdxLabel = !props.evaluatedAttestation
     ? "TDX"
     : isTdx
-      ? "TDX Verified"
+      ? "TDX Pins OK"
       : props.evaluatedAttestation.isLiveTdx
         ? "TDX Check"
         : "Non-TEE";
@@ -42,18 +42,11 @@ export function TopBar(props: {
           aria-label="UNRLZD BlindFill BNB home"
         >
           <img
-            src="/brand/mark-dots-header-1.25x.svg"
-            alt=""
-            className="brand-mark"
-            width={22}
-            height={18}
-          />
-          <img
             src="/brand/wordmark-white.svg"
             alt="UNRLZD"
             className="brand-wordmark"
-            width={68}
-            height={13}
+            width={76}
+            height={14}
           />
           <span className="brand-sep" aria-hidden="true" />
           <span className="brand-product">

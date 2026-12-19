@@ -18,10 +18,6 @@ import {
   BSCSCAN_ADDR_PREFIX,
   BSC_PUBLIC_RPCS,
   PHALA_TRUST_CENTER_URL,
-  PINNED_TDX_APP_ID,
-  PINNED_TDX_COMPOSE_HASH,
-  PINNED_TDX_MRTD,
-  PINNED_TDX_RTMR3,
 } from "../lib/constants";
 import { formatTokenRaw, formatUserError, shortAddr } from "../lib/format";
 import { buildRecoveryKitJson } from "../lib/storage";
@@ -92,11 +88,11 @@ export function PrivacyProofPanel(props: {
     }
   }, [props.session?.rootHex, props.walletIndex]);
 
-  const trustUrl = att?.verificationUrl || PHALA_TRUST_CENTER_URL;
-  const appId = att?.appId || PINNED_TDX_APP_ID;
-  const mrtd = att?.measurementSha384 || PINNED_TDX_MRTD;
-  const composeHash = att?.composeHash || PINNED_TDX_COMPOSE_HASH;
-  const rtmr3 = ev?.rtmr3Value || att?.rtmrs?.["3"] || PINNED_TDX_RTMR3;
+  const trustUrl = ev?.verificationUrl ?? PHALA_TRUST_CENTER_URL;
+  const appId = att?.appId ?? "Unavailable";
+  const mrtd = att?.measurementSha384 ?? "Unavailable";
+  const composeHash = att?.composeHash ?? "Unavailable";
+  const rtmr3 = ev?.rtmr3Value ?? att?.rtmrs?.rtmr3 ?? att?.rtmrs?.["3"] ?? "Unavailable";
   const rawQuoteBytes = ev?.rawQuoteBytes ?? (att?.rawQuoteHex ? Math.floor(att.rawQuoteHex.replace(/^0x/, "").length / 2) : 0);
 
   async function handleScan() {
@@ -257,7 +253,7 @@ export function PrivacyProofPanel(props: {
             <li>
               <span className="proof-list-k">Layer-1 relay disclosure</span>
               <span className="proof-list-v">
-                1Click HTTP relay &amp; intents.far shard observe Layer-1 legs (see THREAT_MODEL.md)
+                1Click relay &amp; intents.far shard observe Layer-1 legs
               </span>
             </li>
           </ul>
@@ -321,7 +317,7 @@ export function PrivacyProofPanel(props: {
               {att?.rawQuoteHex && <CopyBtn value={att.rawQuoteHex} label="raw DCAP quote hex" />}
             </div>
             <span className="hash-val">
-              {rawQuoteBytes > 0 ? `${rawQuoteBytes.toLocaleString()} bytes (DCAP Quote v4)` : "Unavailable"}
+              {rawQuoteBytes > 0 ? `${rawQuoteBytes.toLocaleString()} bytes` : "Unavailable"}
             </span>
           </div>
 
@@ -441,6 +437,32 @@ export function PrivacyProofPanel(props: {
                     </tr>
                   );
                 })}
+                {(scanReport?.nonZeroWallets ?? [])
+                  .filter(
+                    (item) =>
+                      item.chain === "bnb" &&
+                      !derivedPreview.wallets.some((w) => w.index === item.index),
+                  )
+                  .map((item) => (
+                    <tr key={`extra-${item.index}`}>
+                      <td className="num">W_{item.index}</td>
+                      <td className="num" style={{ color: "var(--text-2)" }}>{`m/44'/60'/0'/0/${item.index}`}</td>
+                      <td className="num">
+                        <a
+                          href={`${BSCSCAN_ADDR_PREFIX}${item.address}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-action"
+                        >
+                          <span>{shortAddr(item.address, 8, 6)}</span>
+                          <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                      </td>
+                      <td className="num-col num">
+                        {`${formatTokenRaw(item.nativeBalanceRaw, 18)} ${item.nativeSymbol}`}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

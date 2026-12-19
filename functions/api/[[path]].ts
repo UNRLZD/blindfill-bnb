@@ -50,6 +50,12 @@ const FORWARDED_RESPONSE_HEADERS: readonly string[] = [
 ];
 
 const UNSAFE_PATH_RE = /[\u0000-\u001f\u007f\s\\%?#]/;
+const ALLOWED_LOGO_CONTENT_TYPE_RE = /^image\/(?:png|jpeg|webp|gif)(?:\s*;|$)/i;
+const ALLOWED_BNB_RPC_METHODS: ReadonlySet<string> = new Set([
+  "eth_getBalance",
+  "eth_call",
+  "eth_getTransactionCount",
+]);
 
 export interface PagesFunctionContext {
   readonly request: Request;
@@ -110,9 +116,10 @@ function jsonError(status: number, error: string): Response {
   });
 }
 
-function buildUpstreamHeaders(incoming: Headers): Headers {
+function buildUpstreamHeaders(incoming: Headers, targetPath: string): Headers {
   const out = new Headers();
   for (const name of FORWARDED_REQUEST_HEADERS) {
+    if (name === "authorization" && targetPath !== "/v1/rail/v0/account/balances") continue;
     const val = incoming.get(name);
     if (val !== null && val !== "") {
       out.set(name, val);
@@ -147,12 +154,26 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
       return jsonError(413, "Payload too large");
     }
     if (buf.byteLength > 0) {
+      if (target.path === "/v1/rpc-proxy/bnb") {
+        let parsedRpc: { method?: unknown } | null = null;
+        try {
+          parsedRpc = JSON.parse(new TextDecoder().decode(buf)) as { method?: unknown };
+        } catch {
+          return jsonError(400, "Invalid JSON-RPC payload");
+        }
+        const rpcMethod = typeof parsedRpc?.method === "string" ? parsedRpc.method : "";
+        if (!ALLOWED_BNB_RPC_METHODS.has(rpcMethod)) {
+          return jsonError(403, `RPC method not permitted (${rpcMethod || "missing"})`);
+        }
+      }
       body = buf;
+    } else if (target.path === "/v1/rpc-proxy/bnb") {
+      return jsonError(400, "Empty JSON-RPC payload");
     }
   }
 
   const upstreamUrl = `${UPSTREAM_ORIGIN}${target.path}${target.search}`;
-  const upstreamHeaders = buildUpstreamHeaders(request.headers);
+  const upstreamHeaders = buildUpstreamHeaders(request.headers, target.path);
 
   let upstreamRes: Response;
   try {
@@ -174,8 +195,20 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     }
   }
   outHeaders.set("x-content-type-options", "nosniff");
+  outHeaders.set("content-security-policy", "default-src 'none'; sandbox");
 
-  if (target.path === "/v1/stream") {
+  if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+    return jsonError(502, "Unexpected upstream redirect");
+  }
+
+  if (target.path === "/v1/logo-proxy" && upstreamRes.ok) {
+    const ct = upstreamRes.headers.get("content-type") ?? "";
+    if (!ALLOWED_LOGO_CONTENT_TYPE_RE.test(ct)) {
+      return jsonError(502, "Unsupported image content type");
+    }
+  }
+
+  if (target.path === "/v1/stream" && upstreamRes.ok) {
     if (!outHeaders.has("content-type")) {
       outHeaders.set("content-type", "text/event-stream; charset=utf-8");
     }

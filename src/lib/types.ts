@@ -207,6 +207,7 @@ export interface BetaRailQuote {
   readonly timeEstimateSec: number;
   readonly expiresAt?: string;
   readonly quoteId?: string;
+  readonly recipientAddress?: string;
 }
 
 export interface BetaWithdrawResult {

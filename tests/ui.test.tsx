@@ -123,7 +123,7 @@ describe("UNRLZD BlindFill BNB UI", () => {
     expect(html).toContain("BlindFill BNB");
     expect(html).toContain("$642.50");
     expect(html).toContain("+2.34%");
-    expect(html).toContain("TDX Verified");
+    expect(html).toContain("TDX Pins OK");
     expect(html).toContain("Sign In");
   });
 
@@ -164,7 +164,20 @@ describe("UNRLZD BlindFill BNB UI", () => {
       <PrivacyProofPanel
         session={null}
         health={null}
-        attestation={null}
+        attestation={{
+          mode: "phase2-intel-tdx",
+          teeVerified: true,
+          appId: "61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
+          measurementSha384: "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",
+          composeHash: "032648fcc52a9d824dd3c5bc2caba885d11edc849be930522c6065c4171fdba8",
+          rtmrs: { rtmr3: "rtmr3-pin-placeholder" },
+          reportDataHex: "00".repeat(64),
+          tlsPubkeySha256: "11".repeat(32),
+          verificationUrl: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
+          solverFarId: "solver_far",
+          chainAddresses: { near: "", solana: "", base: "", robinhood: "", bnb: "" },
+          disclosure: "Live enclave",
+        }}
         evaluated={evaluated}
         positions={[]}
         walletIndex={0}

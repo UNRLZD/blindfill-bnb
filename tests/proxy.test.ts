@@ -146,12 +146,22 @@ describe("Cloudflare Pages edge proxy allowlist", () => {
 
     const hdrs = new Headers(capturedInit?.headers);
     expect(hdrs.get("content-type")).toBe("application/json");
-    expect(hdrs.get("authorization")).toBe("Bearer jwt-tok");
+    // authorization is strictly scoped to /v1/rail/v0/account/balances, stripped elsewhere
+    expect(hdrs.get("authorization")).toBeNull();
     expect(hdrs.get("x-demo-token")).toBe("demo-tok");
     expect(hdrs.get("x-beta-token")).toBe("beta-tok");
     expect(hdrs.get("accept")).toBe("application/json");
     expect(hdrs.get("last-event-id")).toBe("42");
     expect(hdrs.get("x-forwarded-for")).toBe("203.0.113.7");
+
+    // Verify authorization IS forwarded on /v1/rail/v0/account/balances
+    await onRequest({
+      request: new Request("https://bnb.unrealized.trade/api/v1/rail/v0/account/balances", {
+        method: "GET",
+        headers: { authorization: "Bearer jwt-tok" },
+      }),
+    });
+    expect(new Headers(capturedInit?.headers).get("authorization")).toBe("Bearer jwt-tok");
 
     expect(hdrs.get("host")).toBeNull();
     expect(hdrs.get("origin")).toBeNull();
@@ -208,5 +218,37 @@ describe("Cloudflare Pages edge proxy allowlist", () => {
       request: new Request("https://bnb.unrealized.trade/api/healthz"),
     });
     expect(downRes.status).toBe(502);
+  });
+
+  it("blocks mutating RPC methods, rejects SVG/HTML logo-proxy payloads, and enforces sandbox CSP", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<svg onload=alert(1)></svg>", {
+        status: 200,
+        headers: { "content-type": "image/svg+xml" },
+      }),
+    );
+
+    const mutatingRpc = await onRequest({
+      request: new Request("https://bnb.unrealized.trade/api/v1/rpc-proxy/bnb", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendRawTransaction", params: ["0x01"] }),
+      }),
+    });
+    expect(mutatingRpc.status).toBe(403);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const badLogo = await onRequest({
+      request: new Request("https://bnb.unrealized.trade/api/v1/logo-proxy?url=https%3A%2F%2Fevil.test%2Fx.svg"),
+    });
+    expect(badLogo.status).toBe(502);
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response("ok", { status: 200, headers: { "content-type": "text/plain" } }),
+    );
+    const okRes = await onRequest({
+      request: new Request("https://bnb.unrealized.trade/api/healthz"),
+    });
+    expect(okRes.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
   });
 });

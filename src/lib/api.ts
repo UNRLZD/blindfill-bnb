@@ -71,7 +71,10 @@ const fallbackSeedMemory = new Map<string, string>();
 
 export function hexToBytes(hex: string): Uint8Array {
   const clean = hex.replace(/^0x/i, "").trim();
-  const out = new Uint8Array(Math.floor(clean.length / 2));
+  if (clean.length === 0 || clean.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(clean)) {
+    throw new Error("Invalid hexadecimal byte string");
+  }
+  const out = new Uint8Array(clean.length / 2);
   for (let i = 0; i < out.length; i++) {
     out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
@@ -985,7 +988,27 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
     expiresAtMs: number;
   }>(chRes, "Beta challenge failed");
 
-  const signed = far.signRawPayload(ch.challenge);
+  const expectedChallengeRe = /^blindfill-beta-auth:v1:[^:\s]+:([0-9a-f]{64}):[0-9a-f]{64}:(\d{13,})$/i;
+  if (typeof ch.challenge !== "string" || ch.challenge.trim().startsWith("{")) {
+    throw new Error("Refusing invalid beta login challenge payload");
+  }
+  const chMatch = expectedChallengeRe.exec(ch.challenge.trim());
+  if (!chMatch) {
+    throw new Error("Refusing unrecognized beta login challenge format");
+  }
+  const chAccount = chMatch[1]!.toLowerCase();
+  const chExpiryMs = Number(chMatch[2]);
+  if (
+    chAccount !== far.account.accountId.toLowerCase() ||
+    ch.farAccountId.trim().toLowerCase() !== far.account.accountId.toLowerCase()
+  ) {
+    throw new Error("Refusing beta login challenge for a different account");
+  }
+  if (!Number.isFinite(chExpiryMs) || chExpiryMs <= Date.now()) {
+    throw new Error("Beta login challenge is already expired");
+  }
+
+  const signed = far.signRawPayload(ch.challenge.trim());
   const verRes = await fetch(`${SOLVER_API_BASE}/v1/beta/verify`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1158,6 +1181,7 @@ export async function createBetaWithdrawQuote(
     timeEstimateSec: q.timeEstimate ?? 30,
     expiresAt: q.deadline,
     quoteId: data.correlationId ?? q.depositAddress,
+    recipientAddress: params.recipientAddress.trim(),
   };
 }
 
@@ -1174,6 +1198,10 @@ export async function executeBetaWithdraw(
   if (session.mode !== "beta_invite") {
     throw new Error("External withdrawals are locked in Demo Mode.");
   }
+  const expectedAmountMicro = BigInt(Math.round(params.amountUsd * 1_000_000));
+  if (expectedAmountMicro <= 0n) {
+    throw new Error("Enter a positive USDC withdrawal amount.");
+  }
   const far = deriveFarAccount(hexToBytes(session.rootHex));
   const quote =
     params.quote ??
@@ -1183,6 +1211,16 @@ export async function executeBetaWithdraw(
       recipientAddress: params.recipientAddress,
       slippageBps: params.slippageBps,
     }));
+
+  if (quote.recipientAddress && quote.recipientAddress.toLowerCase() !== params.recipientAddress.trim().toLowerCase()) {
+    throw new Error("Withdraw quote destination does not match the current address. Re-quote first.");
+  }
+  if (quote.expiresAt && Number.isFinite(Date.parse(quote.expiresAt)) && Date.parse(quote.expiresAt) <= Date.now()) {
+    throw new Error("Withdraw quote expired. Request a fresh quote.");
+  }
+  if (BigInt(quote.amountIn) !== expectedAmountMicro) {
+    throw new Error(`Withdraw quote amount ${quote.amountIn} does not match requested ${expectedAmountMicro}.`);
+  }
 
   const genRes = await fetch(`${SOLVER_API_BASE}/v1/rail/v0/generate-intent`, {
     method: "POST",
@@ -1251,6 +1289,60 @@ export async function fetchRailStatus(
   };
 }
 
+async function fetchIndependentTokenSpotUsd(address: string, fallbackUsd: number): Promise<number | null> {
+  try {
+    const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`, {
+      signal: AbortSignal.timeout(3_500),
+    });
+    if (r.ok) {
+      const j = (await r.json()) as {
+        pairs?: Array<{ chainId?: string; baseToken?: { address?: string }; priceUsd?: string; liquidity?: { usd?: number } }>;
+      };
+      const best = (j.pairs ?? [])
+        .filter(
+          (p) =>
+            p.chainId === "bsc" &&
+            p.baseToken?.address?.toLowerCase() === address.toLowerCase() &&
+            Number(p.priceUsd) > 0,
+        )
+        .sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0))[0];
+      if (best?.priceUsd && Number.isFinite(Number(best.priceUsd)) && Number(best.priceUsd) > 0) {
+        return Number(best.priceUsd);
+      }
+    }
+  } catch {
+    // Fall back to catalog snapshot if DexScreener is unreachable
+  }
+  return fallbackUsd > 0 ? fallbackUsd : null;
+}
+
+async function isBnbWalletEmpty(address: string): Promise<boolean | null> {
+  try {
+    const rpcUrl = `${SOLVER_API_BASE}/v1/rpc-proxy/bnb`;
+    const [balRes, nonceRes] = await Promise.all([
+      fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [address, "latest"] }),
+        signal: AbortSignal.timeout(3_500),
+      }),
+      fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "eth_getTransactionCount", params: [address, "latest"] }),
+        signal: AbortSignal.timeout(3_500),
+      }),
+    ]);
+    if (!balRes.ok || !nonceRes.ok) return null;
+    const balJson = (await balRes.json()) as { result?: string };
+    const nonceJson = (await nonceRes.json()) as { result?: string };
+    if (typeof balJson.result !== "string" || typeof nonceJson.result !== "string") return null;
+    return BigInt(balJson.result) === 0n && BigInt(nonceJson.result) === 0n;
+  } catch {
+    return null;
+  }
+}
+
 function createBlindFillClientForSession(session: AuthSession, token?: BnbToken): BlindFillClient {
   // @unrlzd/blindfill@0.2.0 only natively forwards demoToken, so inject session auth headers
   // via fetchFn so beta_invite sessions always send x-beta-token on all solver endpoints.
@@ -1273,7 +1365,9 @@ function createBlindFillClientForSession(session: AuthSession, token?: BnbToken)
             getReferenceUsd: async (_c, tokAddr, rawAmt) => {
               if (tokAddr === FAR_USDC) return Number(rawAmt) / 1_000_000;
               if (tokAddr.toLowerCase() === token.address.toLowerCase()) {
-                return (Number(rawAmt) / 10 ** token.decimals) * token.priceUsd;
+                const spot = await fetchIndependentTokenSpotUsd(token.address, token.priceUsd);
+                if (spot === null) return null;
+                return (Number(rawAmt) / 10 ** token.decimals) * spot;
               }
               return null;
             },
@@ -1290,14 +1384,25 @@ export async function executePrivateBuy(params: {
   readonly slippageBps?: number;
   readonly cb: ExecutionCallbacks;
 }): Promise<BuyExecutionResult> {
-  const { session, token, usdAmount, walletIndex, cb } = params;
+  const { session, token, usdAmount, cb } = params;
+  if (!token.executable) {
+    throw new Error(`${token.symbol} is not on the live BlindFill solver execution allowlist.`);
+  }
   const effectiveSlippageBps = clampSlippageBps(
     params.slippageBps ?? DEFAULT_BUY_SLIPPAGE_BPS,
     DEFAULT_BUY_SLIPPAGE_BPS,
   );
   const root = hexToBytes(session.rootHex);
   const far = deriveFarAccount(root);
-  const w = deriveFreshWallet(root, "bnb", walletIndex);
+  let walletIndex = params.walletIndex;
+  let w = deriveFreshWallet(root, "bnb", walletIndex);
+  // Skip already-used W_i addresses (e.g. after clearing browser storage or switching devices).
+  for (let probe = 0; probe < 12; probe++) {
+    const empty = await isBnbWalletEmpty(w.address);
+    if (empty === null || empty) break;
+    walletIndex += 1;
+    w = deriveFreshWallet(root, "bnb", walletIndex);
+  }
   const rail = new ConfidentialIntentsRail({
     baseUrl: `${SOLVER_API_BASE}/v1/rail`,
     headers: sessionAuthHeaders(session),
@@ -1327,7 +1432,13 @@ export async function executePrivateBuy(params: {
     builderFeeBps: 0,
   });
 
-  const overheadCheck = validateBnbQuoteOverhead(quote.payAmountUsd, usdAmount, session.maxSwapUsd);
+  const signedPayUsd = Number(BigInt(quote.payAmount)) / 1_000_000;
+  if (!Number.isFinite(signedPayUsd) || Math.abs(signedPayUsd - quote.payAmountUsd) > 0.01) {
+    throw new Error(
+      `Quote payAmount ($${signedPayUsd.toFixed(4)}) does not match reported payAmountUsd ($${quote.payAmountUsd.toFixed(4)})`,
+    );
+  }
+  const overheadCheck = validateBnbQuoteOverhead(signedPayUsd, usdAmount, session.maxSwapUsd);
   if (!overheadCheck.ok) {
     throw new Error(overheadCheck.reason);
   }
@@ -1525,6 +1636,7 @@ export async function executePrivateSell(params: {
     tokenAddress: position.tokenAddress,
     expectedSolverChainAddress: position.solverChainAddress,
     receivedSolverChainAddress: prep.solverChainAddress,
+    maxApproveRaw: rawSell,
     steps: prep.signingPayload.steps,
   });
   if (!sellCheck.ok) {
@@ -1555,7 +1667,7 @@ export async function executePrivateSell(params: {
     step: "sell-sign",
     label: `Signed locally with W_${position.walletIndex}`,
     ms: Math.round(performance.now() - tSign),
-    detail: `Key ${w.address.slice(0, 12)}… stays strictly in browser memory`,
+    detail: `Key ${w.address.slice(0, 12)}… never leaves this device`,
   });
   cb.onTraceUpdate([...steps]);
 

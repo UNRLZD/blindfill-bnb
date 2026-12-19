@@ -51,6 +51,8 @@ The production Solver runs inside a Phala Cloud Intel TDX enclave (`--no-dev-os`
   - `App ID`: `61efc8efa1af05aded750b9ad0f7ca27e4601a3d`
   - `MRTD`: `2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70`
   - `composeHash`: `032648fcc52a9d824dd3c5bc2caba885d11edc849be930522c6065c4171fdba8`
+  - `RTMR3`: `1af3880e331a550c19c0bc81806778f787aaed4a68549dd2c2e22418ef7f27ab6d942eab78e6994111cde77af76bcb86`
+  - `GHCR digest`: `ghcr.io/unrlzd/blindfill-solver@sha256:5e5bba576c7c4138b651c7193411bdab75ec5459448c2cc083649f8ffdff3435`
 - **Hardware `report_data` binding:** `DstackAttestationProvider` binds `SHA256(tlsPubkeySha256 || solverFarId || canonicalChainAddrs)` for the enclave's live Let's Encrypt ACME TLS certificate into Intel TDX DCAP Quote v4 `report_data`.
 - **Important client verification note:** `@unrlzd/blindfill`'s `verifyTdxAttestation()` validates structural fields (`mode`, pinned `MRTD`, and `report_data` binding). Full cryptographic signature verification of the Intel DCAP quote chain requires supplying a DCAP `tdxQuoteVerifier` or inspecting the raw quote bytes on Phala Trust Center. The UI exposes the raw quote byte count, measurements, and Trust Center link directly in the **Privacy Proof** tab.
 - Non-TEE/local hosts report `mode: "phase1-non-tee"` and `teeVerified: false`.

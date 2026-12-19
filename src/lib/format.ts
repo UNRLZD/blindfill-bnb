@@ -64,8 +64,8 @@ export function formatPriceUsd(price: number): string {
   return `$${price.toFixed(8).replace(/0+$/, "")}`;
 }
 
-export function formatCompactUsd(val: number): string {
-  if (!Number.isFinite(val) || val === 0) return "$0";
+export function formatCompactUsd(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val) || val === 0) return "$0";
   const sign = val < 0 ? "-" : "";
   const abs = Math.abs(val);
   if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
@@ -111,8 +111,8 @@ export function formatTokenRaw(raw: string | bigint, decimals: number, maxFrac =
   return `${negative ? "-" : ""}${wholeFormatted}.${trimmed}`;
 }
 
-export function formatBnbEquiv(usd: number, bnbPriceUsd: number): string {
-  if (!Number.isFinite(usd) || !Number.isFinite(bnbPriceUsd) || bnbPriceUsd <= 0 || usd <= 0) {
+export function formatBnbEquiv(usd: number, bnbPriceUsd: number | null | undefined): string {
+  if (!Number.isFinite(usd) || bnbPriceUsd === null || bnbPriceUsd === undefined || !Number.isFinite(bnbPriceUsd) || bnbPriceUsd <= 0 || usd <= 0) {
     return "0 BNB";
   }
   const bnb = usd / bnbPriceUsd;

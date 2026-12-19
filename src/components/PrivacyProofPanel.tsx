@@ -105,7 +105,10 @@ export function PrivacyProofPanel(props: {
     setScanError(null);
     try {
       const maxIndex = Math.max(6, props.walletIndex + 4);
-      const report = await scanBnbWallets(props.session.rootHex, maxIndex, props.useDirectRpc);
+      const report = await scanBnbWallets(props.session.rootHex, {
+        maxIndex,
+        useDirectRpc: props.useDirectRpc,
+      });
       setScanReport(report);
     } catch (err) {
       setScanError(formatUserError(err).message);
@@ -116,7 +119,11 @@ export function PrivacyProofPanel(props: {
 
   function handleDownloadRecoveryKit() {
     if (!props.session || typeof document === "undefined") return;
-    const json = buildRecoveryKitJson(props.session, Math.max(10, props.walletIndex + 5));
+    const json = buildRecoveryKitJson(
+      props.session,
+      Math.max(10, props.walletIndex + 5),
+      props.positions,
+    );
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

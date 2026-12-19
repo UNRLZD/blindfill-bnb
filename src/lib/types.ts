@@ -1,10 +1,21 @@
 import type {
   AttestationReport,
-  FeeBreakdownSummary,
   SolverFillResponse,
   SolverQuoteResponse,
   TraceStep,
 } from "@unrlzd/blindfill";
+
+export interface FeeBreakdownSummary {
+  readonly mode: "terminal" | "partner_sdk" | "demo";
+  readonly isDiscounted: boolean;
+  readonly headlineFeeBps: number;
+  readonly totalFeeBps: number;
+  readonly protocolFeeBps: number;
+  readonly terminalFeeBps: number;
+  readonly kolShareBps: number;
+  readonly partnerMarkupBps: number;
+  readonly totalFeeUsd: number;
+}
 
 export type AuthMode = "demo_code" | "beta_invite";
 
@@ -222,4 +233,4 @@ export interface BuyExecutionResult {
 
 export type ExecMode = "direct" | "split";
 
-export type { AttestationReport, FeeBreakdownSummary, SolverFillResponse, SolverQuoteResponse, TraceStep };
+export type { AttestationReport, SolverFillResponse, SolverQuoteResponse, TraceStep };

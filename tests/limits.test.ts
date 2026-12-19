@@ -37,12 +37,15 @@ const BASE_POS: BnbPosition = {
 };
 
 describe("BNB trading limits and overhead guards", () => {
-  it("allows up to $0.28 overhead on BNB buys and rejects inflated quotes", () => {
+  it("allows up to 2% fee + $0.28 overhead on BNB buys and rejects inflated quotes", () => {
     expect(BNB_MAX_SAFE_OVERHEAD_USD).toBe(0.28);
     expect(validateBnbQuoteOverhead(1.18, 1.0, 10.0)).toEqual({ ok: true });
     expect(validateBnbQuoteOverhead(1.28, 1.0, 10.0)).toEqual({ ok: true });
     expect(validateBnbQuoteOverhead(1.5, 1.0, 10.0).ok).toBe(false);
-    expect(validateBnbQuoteOverhead(5.3, 6.0, 5.0).ok).toBe(false);
+    // Larger Private Beta ticket ($10 @ 1.50% buy fee + ~$0.18 gas dust = $10.33)
+    expect(validateBnbQuoteOverhead(10.33, 10.0, 500.0)).toEqual({ ok: true });
+    expect(validateBnbQuoteOverhead(10.75, 10.0, 500.0).ok).toBe(false);
+    expect(validateBnbQuoteOverhead(5.5, 6.0, 5.0).ok).toBe(false);
     expect(validateBnbQuoteOverhead(Number.NaN, 1.0, 10.0).ok).toBe(false);
     expect(validateBnbQuoteOverhead(0, 1.0, 10.0).ok).toBe(false);
   });

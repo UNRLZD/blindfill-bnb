@@ -52,7 +52,7 @@ export function DepositWithdrawDrawer(props: {
     let active = true;
     const poll = async () => {
       try {
-        const res = await fetchRailStatus(depQuote.depositAddress, props.session!);
+        const res = await fetchRailStatus(props.session!, depQuote.depositAddress);
         if (!active) return;
         setDepStatus(res.status);
         if (res.status === "SUCCESS") {
@@ -91,9 +91,8 @@ export function DepositWithdrawDrawer(props: {
     setError(null);
     setDepStatus(null);
     try {
-      const q = await createBetaDepositQuote({
-        session: props.session,
-        originAsset: depAsset.assetId,
+      const q = await createBetaDepositQuote(props.session, {
+        asset: depAsset,
         amountRaw: raw,
         refundTo: depRefundAddr.trim(),
       });
@@ -121,10 +120,9 @@ export function DepositWithdrawDrawer(props: {
     setError(null);
     setWdResult(null);
     try {
-      const q = await createBetaWithdrawQuote({
-        session: props.session,
-        destinationAsset: wdAsset.assetId,
-        amountUsdcRaw: rawUsdc,
+      const q = await createBetaWithdrawQuote(props.session, {
+        asset: wdAsset,
+        amountUsd: Number(wdAmount),
         recipientAddress: wdDestAddr.trim(),
       });
       setWdQuote(q);
@@ -142,11 +140,11 @@ export function DepositWithdrawDrawer(props: {
     setBusy(true);
     setError(null);
     try {
-      const res = await executeBetaWithdraw({
-        session: props.session,
-        destinationAsset: wdAsset.assetId,
-        amountUsdcRaw: rawUsdc,
+      const res = await executeBetaWithdraw(props.session, {
+        asset: wdAsset,
+        amountUsd: Number(wdAmount),
         recipientAddress: wdDestAddr.trim(),
+        quote: wdQuote ?? undefined,
       });
       setWdResult(res);
       setWdQuote(null);

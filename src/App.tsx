@@ -247,6 +247,9 @@ export function App() {
     async (address: string): Promise<{ ok: boolean; token?: BnbToken; error?: string }> => {
       try {
         const found = await lookupBep20Token(address, tokens);
+        if (!found) {
+          return { ok: false, error: "Token not found on BSC." };
+        }
         setCustomTokens((prev) => {
           const exists = prev.some((t) => t.address.toLowerCase() === found.address.toLowerCase());
           if (exists) return prev;

@@ -23,6 +23,7 @@ export type ValidationResult = { readonly ok: true } | { readonly ok: false; rea
 export interface EffectiveMaxBuyResult {
   readonly effectiveMaxUsd: number;
   readonly cappedByBalance: boolean;
+  readonly cappedBy: "balance" | "solver" | "session" | null;
   readonly overheadEstimateUsd: number;
 }
 
@@ -45,29 +46,40 @@ export function formatSlippagePct(bps: number): string {
 
 export function computeEffectiveMaxBuyUsd(params: {
   readonly maxSwapUsd: number;
+  readonly solverMaxInstantUsd?: number | null;
   readonly farUsdc: number | null;
   readonly execMode: ExecMode;
 }): EffectiveMaxBuyResult {
   const safeMaxSwap = Number.isFinite(params.maxSwapUsd) && params.maxSwapUsd > 0 ? params.maxSwapUsd : 0;
+  const hasSolverCap =
+    typeof params.solverMaxInstantUsd === "number" &&
+    Number.isFinite(params.solverMaxInstantUsd) &&
+    params.solverMaxInstantUsd > 0;
+  const solverCap = hasSolverCap ? params.solverMaxInstantUsd! : Number.POSITIVE_INFINITY;
   const legs = params.execMode === "split" ? 2 : 1;
   const fixedLegOverhead = legs * BNB_LEG_OVERHEAD_USD;
 
+  let baseMax = Math.min(safeMaxSwap, solverCap);
+  let baseCapSource: "solver" | "session" = hasSolverCap && solverCap < safeMaxSwap ? "solver" : "session";
+
   if (params.farUsdc === null || !Number.isFinite(params.farUsdc)) {
     return {
-      effectiveMaxUsd: safeMaxSwap,
+      effectiveMaxUsd: baseMax,
       cappedByBalance: false,
-      overheadEstimateUsd: Number((fixedLegOverhead + safeMaxSwap * SPREAD_BUFFER_RATE).toFixed(4)),
+      cappedBy: baseMax < safeMaxSwap ? "solver" : baseMax > 0 ? baseCapSource : null,
+      overheadEstimateUsd: Number((fixedLegOverhead + baseMax * SPREAD_BUFFER_RATE).toFixed(4)),
     };
   }
 
   const rawMax = (params.farUsdc - fixedLegOverhead) / (1 + SPREAD_BUFFER_RATE);
   const floored = Math.floor(Math.max(0, rawMax) * 100) / 100;
-  const effectiveMaxUsd = Math.min(safeMaxSwap, floored);
-  const cappedByBalance = effectiveMaxUsd < safeMaxSwap;
+  const cappedByBalance = floored < baseMax;
+  const effectiveMaxUsd = cappedByBalance ? floored : baseMax;
 
   return {
     effectiveMaxUsd,
     cappedByBalance,
+    cappedBy: cappedByBalance ? "balance" : baseCapSource,
     overheadEstimateUsd: Number((fixedLegOverhead + effectiveMaxUsd * SPREAD_BUFFER_RATE).toFixed(4)),
   };
 }
@@ -75,15 +87,16 @@ export function computeEffectiveMaxBuyUsd(params: {
 export function validateBuyRequest(params: {
   readonly usdAmount: number;
   readonly maxSwapUsd: number;
+  readonly solverMaxInstantUsd?: number | null;
   readonly farUsdc: number | null;
   readonly execMode: ExecMode;
 }): ValidationResult {
-  const { usdAmount, maxSwapUsd, farUsdc, execMode } = params;
+  const { usdAmount, maxSwapUsd, solverMaxInstantUsd, farUsdc, execMode } = params;
   if (!Number.isFinite(usdAmount) || usdAmount <= 0) {
     return { ok: false, reason: "Enter a positive USDC amount." };
   }
 
-  const limits = computeEffectiveMaxBuyUsd({ maxSwapUsd, farUsdc, execMode });
+  const limits = computeEffectiveMaxBuyUsd({ maxSwapUsd, solverMaxInstantUsd, farUsdc, execMode });
 
   if (execMode === "split" && usdAmount < MIN_STEALTH_SPLIT_USD) {
     if (farUsdc !== null && Number.isFinite(farUsdc) && limits.effectiveMaxUsd < MIN_STEALTH_SPLIT_USD) {
@@ -96,12 +109,15 @@ export function validateBuyRequest(params: {
     return { ok: false, reason: "Stealth Split requires at least $0.80" };
   }
 
-  if (farUsdc !== null && Number.isFinite(farUsdc) && usdAmount > limits.effectiveMaxUsd + 1e-9) {
-    if (limits.cappedByBalance) {
+  if (usdAmount > limits.effectiveMaxUsd + 1e-9) {
+    if (limits.cappedBy === "balance" && farUsdc !== null) {
       return {
         ok: false,
         reason: `Not enough private USDC: $${farUsdc.toFixed(2)} available (max $${limits.effectiveMaxUsd.toFixed(2)} incl. refundable BNB gas overhead)`,
       };
+    }
+    if (limits.cappedBy === "solver") {
+      return { ok: false, reason: `Live BNB float instant limit is $${limits.effectiveMaxUsd.toFixed(2)} per order.` };
     }
     return { ok: false, reason: `Max swap is $${maxSwapUsd.toFixed(2)} per order.` };
   }
@@ -242,8 +258,10 @@ export function applySellFillToPosition(
 }
 
 /**
- * Verifies a BNB buy quote's total USDC cost stays within `min(requestedUsd, maxSwapUsd) + $0.28`.
- * Allows ~$0.18 refundable BNB gas dust (0.00035 BNB) + spread/fee while blocking inflated quotes.
+ * Verifies a BNB buy quote's total USDC cost stays within
+ * `min(requestedUsd, maxSwapUsd) * 1.02 + $0.28`.
+ * Allows ~$0.18 refundable BNB gas dust (0.00035 BNB) plus up to 1.50% buy fee and spread
+ * across both small judge demo swaps ($1-$2) and larger private beta tickets ($10+).
  */
 export function validateBnbQuoteOverhead(
   quotePayAmountUsd: number,
@@ -261,7 +279,7 @@ export function validateBnbQuoteOverhead(
     return { ok: false, reason: "Quote contains invalid USD amounts." };
   }
   const safeBaseUsd = Math.min(requestedUsd, maxSwapUsd);
-  const maxSafePayUsd = safeBaseUsd + BNB_MAX_SAFE_OVERHEAD_USD;
+  const maxSafePayUsd = safeBaseUsd * 1.02 + BNB_MAX_SAFE_OVERHEAD_USD;
   if (quotePayAmountUsd > maxSafePayUsd + 1e-9) {
     return {
       ok: false,

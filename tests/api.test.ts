@@ -362,8 +362,8 @@ describe("BlindFill BNB API & client cryptography", () => {
     expect(formatPriceUsd(0.00001234)).toBe("$0.0{4}1234");
     expect(formatUserError("HTTP 502 from 1click generate-intent").stage).toBe("vault");
 
-    const kit = buildRecoveryKitJson({
-      session: {
+    const kit = buildRecoveryKitJson(
+      {
         mode: "beta_invite",
         sessionToken: "super-secret-bearer",
         inviteId: "beta-1",
@@ -372,9 +372,9 @@ describe("BlindFill BNB API & client cryptography", () => {
         farAccountId: "22".repeat(32),
         maxSwapUsd: 100,
       },
-      positions: [],
-      walletIndex: 3,
-    });
+      3,
+      [],
+    );
     expect(kit).not.toContain("RAW-INVITE-CODE");
     expect(kit).not.toContain("super-secret-bearer");
     expect(kit).toContain("11".repeat(32));

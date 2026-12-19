@@ -38,8 +38,13 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-export function loadPositions(): BnbPosition[] {
-  const raw = readJson(STORE_POSITIONS);
+function scopedKey(base: string, farAccountId?: string): string {
+  const clean = farAccountId?.trim().toLowerCase();
+  return clean ? `${base}:${clean.slice(0, 16)}` : base;
+}
+
+export function loadPositions(farAccountId?: string): BnbPosition[] {
+  const raw = readJson(scopedKey(STORE_POSITIONS, farAccountId));
   if (!Array.isArray(raw)) return [];
   return raw.filter(
     (item): item is BnbPosition =>
@@ -52,15 +57,15 @@ export function loadPositions(): BnbPosition[] {
   );
 }
 
-export function savePositions(positions: readonly BnbPosition[]): void {
-  writeJson(STORE_POSITIONS, positions);
+export function savePositions(farAccountId: string, positions: readonly BnbPosition[]): void {
+  writeJson(scopedKey(STORE_POSITIONS, farAccountId), positions);
 }
 
-export function loadWalletIndex(): number {
+export function loadWalletIndex(farAccountId?: string): number {
   const store = getSafeStorage();
   if (!store) return 0;
   try {
-    const raw = store.getItem(STORE_WALLET_INDEX);
+    const raw = store.getItem(scopedKey(STORE_WALLET_INDEX, farAccountId));
     if (!raw) return 0;
     const parsed = Number(raw);
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
@@ -69,12 +74,12 @@ export function loadWalletIndex(): number {
   }
 }
 
-export function saveWalletIndex(index: number): void {
+export function saveWalletIndex(farAccountId: string, index: number): void {
   const store = getSafeStorage();
   if (!store) return;
   const safe = Number.isInteger(index) && index >= 0 ? index : 0;
   try {
-    store.setItem(STORE_WALLET_INDEX, String(safe));
+    store.setItem(scopedKey(STORE_WALLET_INDEX, farAccountId), String(safe));
   } catch {
     // Ignore storage denial/quota errors
   }
@@ -157,12 +162,11 @@ export function clearBetaRootHex(): void {
  * Builds a portable Sovereign Recovery Kit JSON string for local user backup.
  * Deliberately excludes raw invite codes and session bearer tokens.
  */
-export function buildRecoveryKitJson(params: {
-  readonly session: AuthSession;
-  readonly positions: readonly BnbPosition[];
-  readonly walletIndex: number;
-}): string {
-  const { session, positions, walletIndex } = params;
+export function buildRecoveryKitJson(
+  session: AuthSession,
+  walletIndex = 10,
+  positions: readonly BnbPosition[] = [],
+): string {
   return JSON.stringify(
     {
       schema: "unrlzd-blindfill-bnb-recovery-v1",

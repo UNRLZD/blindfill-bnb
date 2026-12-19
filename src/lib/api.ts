@@ -929,6 +929,7 @@ export async function loginDemoInvite(
   const j = await parseSolverJson<{
     sessionToken: string;
     inviteId: string;
+    disposableRootHex?: string;
     farAccountId?: string;
     boundFarAccountId?: string;
     budgetCapUsd?: number;
@@ -937,8 +938,26 @@ export async function loginDemoInvite(
     fundedNote?: string;
   }>(r, "Demo login failed");
 
-  const boundId = typeof j.boundFarAccountId === "string" ? j.boundFarAccountId.trim().toLowerCase() : "";
   const respFarId = typeof j.farAccountId === "string" ? j.farAccountId.trim().toLowerCase() : "";
+  const serverRoot = typeof j.disposableRootHex === "string" ? j.disposableRootHex.trim().toLowerCase() : "";
+  if (/^(?:[0-9a-f]{64}|[0-9a-f]{128})$/i.test(serverRoot)) {
+    const serverFar = deriveFarAccount(hexToBytes(serverRoot)).account.accountId.toLowerCase();
+    if (!respFarId || serverFar === respFarId) {
+      return {
+        mode: "demo_code",
+        sessionToken: j.sessionToken,
+        inviteId: j.inviteId,
+        rootHex: serverRoot,
+        farAccountId: serverFar,
+        maxSwapUsd: Number(j.maxSwapUsd ?? 0),
+        budgetCapUsd: j.budgetCapUsd,
+        remainingUsd: j.remainingUsd,
+        fundedNote: j.fundedNote,
+      };
+    }
+  }
+
+  const boundId = typeof j.boundFarAccountId === "string" ? j.boundFarAccountId.trim().toLowerCase() : "";
   if (
     (boundId && boundId !== localSeed.farAccountId.toLowerCase()) ||
     (respFarId && respFarId !== localSeed.farAccountId.toLowerCase())
@@ -1691,8 +1710,8 @@ export async function scanBnbWallets(
   } = {},
 ): Promise<SovereignScanReport> {
   const cleanRoot = rootHex.trim();
-  if (!HEX_64_RE.test(cleanRoot)) {
-    throw new Error("Recovery root seed must be 64 hexadecimal characters (32 bytes)");
+  if (!/^(?:[0-9a-f]{64}|[0-9a-f]{128})$/i.test(cleanRoot)) {
+    throw new Error("Recovery root seed must be 64 or 128 hexadecimal characters");
   }
   const rpcUrl = options.useDirectRpc ? BSC_PUBLIC_RPCS[0] : `${SOLVER_API_BASE}/v1/rpc-proxy/bnb`;
   return scanDerivedWallets(hexToBytes(cleanRoot), {

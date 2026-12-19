@@ -192,6 +192,29 @@ describe("BlindFill BNB API & client cryptography", () => {
     expect(session.farAccountId).toBe(deriveFarAccount(hexToBytes(session.rootHex)).account.accountId);
   });
 
+  it("supports legacy 128-hex server-issued demo codes after verifying farAccountId", async () => {
+    const legacyRoot = "ab".repeat(64);
+    const legacyFar = deriveFarAccount(hexToBytes(legacyRoot)).account.accountId;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sessionToken: "sess_demo_legacy",
+          inviteId: "inv_legacy",
+          disposableRootHex: legacyRoot,
+          farAccountId: legacyFar,
+          budgetCapUsd: 10,
+          maxSwapUsd: 5,
+          remainingUsd: 0,
+        }),
+        { status: 200 },
+      ),
+    );
+    const session = await loginDemoInvite("LEGACY-DEMO-CODE", null);
+    expect(session.rootHex).toBe(legacyRoot);
+    expect(session.farAccountId).toBe(legacyFar);
+    expect(session.maxSwapUsd).toBe(5);
+  });
+
   it("signs beta auth challenge with valid Ed25519 signature and never transmits rootHex", async () => {
     const rootHex = "42".repeat(32);
     const expectedFar = deriveFarAccount(hexToBytes(rootHex));

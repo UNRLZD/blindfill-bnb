@@ -1338,25 +1338,16 @@ async function fetchIndependentTokenSpotUsd(address: string, fallbackUsd: number
 async function isBnbWalletEmpty(address: string): Promise<boolean | null> {
   try {
     const rpcUrl = `${SOLVER_API_BASE}/v1/rpc-proxy/bnb`;
-    const [balRes, nonceRes] = await Promise.all([
-      fetch(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [address, "latest"] }),
-        signal: AbortSignal.timeout(3_500),
-      }),
-      fetch(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "eth_getTransactionCount", params: [address, "latest"] }),
-        signal: AbortSignal.timeout(3_500),
-      }),
-    ]);
-    if (!balRes.ok || !nonceRes.ok) return null;
+    const balRes = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [address, "latest"] }),
+      signal: AbortSignal.timeout(3_500),
+    });
+    if (!balRes.ok) return null;
     const balJson = (await balRes.json()) as { result?: string };
-    const nonceJson = (await nonceRes.json()) as { result?: string };
-    if (typeof balJson.result !== "string" || typeof nonceJson.result !== "string") return null;
-    return BigInt(balJson.result) === 0n && BigInt(nonceJson.result) === 0n;
+    if (typeof balJson.result !== "string") return null;
+    return BigInt(balJson.result) === 0n;
   } catch {
     return null;
   }

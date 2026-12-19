@@ -54,7 +54,6 @@ const ALLOWED_LOGO_CONTENT_TYPE_RE = /^image\/(?:png|jpeg|webp|gif)(?:\s*;|$)/i;
 const ALLOWED_BNB_RPC_METHODS: ReadonlySet<string> = new Set([
   "eth_getBalance",
   "eth_call",
-  "eth_getTransactionCount",
 ]);
 
 export interface PagesFunctionContext {

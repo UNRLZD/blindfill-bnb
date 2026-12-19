@@ -10,6 +10,7 @@ import {
 import { AgentCliDock, buildAgentCliSnippet } from "../src/components/AgentCliDock";
 import { LoginModal } from "../src/components/LoginModal";
 import { ModeSwitcher, MODE_DESCRIPTIONS } from "../src/components/ModeSwitcher";
+import { SdkPreviewTab } from "../src/components/SdkPreviewTab";
 import { TokenFeedRail } from "../src/components/TokenFeedRail";
 import { ZeroCustodyInspector } from "../src/components/ZeroCustodyInspector";
 
@@ -218,5 +219,25 @@ describe("UNRLZD BlindFill BNB UI", () => {
     expect(loggedOutHtml).toContain("Live Sealed Enclave");
     expect(loggedOutHtml).toContain("61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
     expect(loggedOutHtml).toContain("Login to Scan Derived BNB Chain Wallets");
+    expect(loggedOutHtml).toContain("Threat Model");
+  });
+
+  it("renders Architecture & SDK tab with verified mainnet BSC receipts, honest threat model, and zero Solver Slot pitch copy", () => {
+    const html = renderToStaticMarkup(
+      <SdkPreviewTab
+        attestation={null}
+        rebalanceRoutes={[
+          { route: "BNB -> NEAR USDC", provider: "1click", etaSec: 37, quoteMs: 420, inUsd: 0.65, outUsd: 0.644 },
+        ]}
+      />,
+    );
+
+    expect(html).toContain("Verified BNB Chain execution");
+    expect(html).toContain("What Stays Private &amp; Known Limits");
+    expect(html).toContain("0xe570401af2326cbe92b33851eb21d8fa684d8b0b23d5ffa10c8bfb58aaf5d2ca");
+    expect(html).toContain("0x45c0e8fa637017e4964d568143e3e004d179c50f6dacc1a45d962c5c58b97fc6");
+    expect(html).toContain("THREAT_MODEL.md");
+    expect(html).not.toContain("SOLVER SLOT");
+    expect(html).not.toContain("With NEAR Confidential Solver Slot");
   });
 });

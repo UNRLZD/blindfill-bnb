@@ -1,5 +1,5 @@
 export interface UnrlzdFooterLink {
-  readonly id: "twitter" | "github" | "litepaper" | "contact";
+  readonly id: "twitter" | "github" | "threat-model" | "whats-new" | "contact";
   readonly label: string;
   readonly href: string;
   readonly external: boolean;
@@ -9,9 +9,15 @@ export const UNRLZD_FOOTER_LINKS: readonly UnrlzdFooterLink[] = [
   { id: "twitter", label: "X", href: "https://x.com/unrlzd_trade", external: true },
   { id: "github", label: "GitHub", href: "https://github.com/UNRLZD/blindfill-bnb", external: true },
   {
-    id: "litepaper",
-    label: "Litepaper",
-    href: "https://confidential.unrealized.trade/blindfill-litepaper.pdf",
+    id: "threat-model",
+    label: "Threat Model",
+    href: "https://github.com/UNRLZD/blindfill-bnb/blob/main/THREAT_MODEL.md",
+    external: true,
+  },
+  {
+    id: "whats-new",
+    label: "What's New",
+    href: "https://github.com/UNRLZD/blindfill-bnb/blob/main/WHAT_IS_NEW.md",
     external: true,
   },
   { id: "contact", label: "Contact", href: "https://t.me/cudam321", external: true },

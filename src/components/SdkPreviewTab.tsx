@@ -44,22 +44,61 @@ const BNB_VENUES: readonly DestinationVenue[] = [
 
 const LIVE_SPECS = [
   { label: "Enclave", value: "Attested Intel TDX Enclave (Phala dstack) live on mainnet" },
-  { label: "Execution", value: "BNB Chain (56) — Four.meme TokenManager2 & PancakeSwap V2/V3" },
+  { label: "Four.meme Curve", value: "TokenManager2 (0x5c95…762b) + Helper3 bonding-curve fills" },
+  { label: "PancakeSwap", value: "V2 & V3 SmartRouter fallback for graduated & spot BEP-20" },
   { label: "Settlement", value: "$0.000 private intents.far fee · 0 public deposit links" },
-  { label: "Client Guards", value: "Local sell calldata & router allowlist check before signing" },
-  { label: "Custody", value: "$0 resting custody · client-derived fresh BIP-44 BSC wallets" },
-  { label: "Developer SDK", value: "@unrlzd/blindfill@0.2.0 (7.7 KB gzip, MIT/Apache-2.0)" },
+  { label: "Sell Guards", value: "Local ABI decode of approve, sellToken, PCS V2 & V3 multicall" },
+  { label: "Developer SDK", value: "@unrlzd/blindfill@0.2.0 + bottom-right AI / CLI dock" },
 ] as const;
 
-const SLOT_UNLOCK_SPECS = [
-  { label: "Direct Clearing", value: "Direct Solver Bus WS removes the 1Click HTTP hop" },
+const THREAT_MODEL_SPECS = [
   {
-    label: "Target Speed",
-    value: "Targets sub-2 s BNB Chain fills (≈ 0.2-0.4 s WS finality + 0.75 s BSC block)",
+    label: "Funding Origin",
+    value: "Hidden in intents.far. Zero public BSC link between deposit and W_k",
   },
-  { label: "Liquidity Scale", value: "Multi-Solver Depth & shared NEAR Intents market-maker float" },
-  { label: "Four.meme Coverage", value: "Instant coverage for graduating curves and newly migrated PCS pools" },
-  { label: "Ecosystem Flow", value: "Every BNB wallet, Telegram bot, and Builder Code partner" },
+  {
+    label: "Layer-1 Relay",
+    value: "1Click HTTP today (shard committee + relay see L1; Solver Bus WS next)",
+  },
+  {
+    label: "On-Chain Tape",
+    value: "Swap size and block time stay public on BSC. Use Stealth Split to fragment",
+  },
+  {
+    label: "Attestation Scope",
+    value: "Browser checks MRTD, composeHash & RTMR3; full DCAP chain on Phala Trust Center",
+  },
+  {
+    label: "RPC Metadata",
+    value: "Default /api/v1/rpc-proxy/bnb hides your IP from BSC nodes; Direct RPC optional",
+  },
+  {
+    label: "Resting Custody",
+    value: "$0 user funds held by UNRLZD. Keys and recovery kit stay on your device",
+  },
+] as const;
+
+const VERIFIED_MAINNET_PROOFS = [
+  {
+    label: "Four.meme Curve Buy (BLIQ · 12.7%)",
+    meta: "5.63s · Block 140262889",
+    txHash: "0xe570401af2326cbe92b33851eb21d8fa684d8b0b23d5ffa10c8bfb58aaf5d2ca",
+  },
+  {
+    label: "Four.meme 100% Exit (BLIQ → USDC)",
+    meta: "8.04s · 0 BLIQ left",
+    txHash: "0x925919bd5f5a9317719fd6dfcec639e97dba9f84cec999bedba2e47cbc2d5690",
+  },
+  {
+    label: "PancakeSwap Spot Buy (CAKE)",
+    meta: "4.62s · Block 140262703",
+    txHash: "0x45c0e8fa637017e4964d568143e3e004d179c50f6dacc1a45d962c5c58b97fc6",
+  },
+  {
+    label: "PancakeSwap 100% Exit (CAKE → USDC)",
+    meta: "7.73s · 0 CAKE left",
+    txHash: "0xa35948039d6c57aa2d4cd27c5a58ec8c715657f96e92582dd587b59a9ca8a7d5",
+  },
 ] as const;
 
 function routeChainIcons(routeText: string): readonly string[] {
@@ -429,14 +468,14 @@ export function SdkPreviewTab(props: {
       </section>
 
       {/* 2. Live Mainnet Proof Strip */}
-      <section className="ep-proof-strip" aria-label="Live BNB mainnet metrics">
+      <section className="ep-proof-strip" aria-label="Verified BNB mainnet metrics">
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
-            <span className="ep-proof-num num">≈ 4.2s</span>
+            <span className="ep-proof-num num">4.6–5.6s</span>
             <img src="/chains/bnb.svg" alt="BNB Chain" width={18} height={18} />
           </div>
-          <div className="ep-proof-label">End-to-end private BNB fill</div>
-          <div className="ep-proof-sub">Four.meme TokenManager2 &amp; PancakeSwap V2/V3</div>
+          <div className="ep-proof-label">Measured mainnet BNB fills</div>
+          <div className="ep-proof-sub">CAKE 4.62s (PCS) · BLIQ 5.63s (Four.meme)</div>
         </div>
 
         <div className="ep-proof-metric">
@@ -459,19 +498,26 @@ export function SdkPreviewTab(props: {
 
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
-            <span className="ep-proof-num num">&lt; 1.5s</span>
+            <span className="ep-proof-num num">2 Venues</span>
             <Zap size={19} className="ep-ico-mono" strokeWidth={1.9} aria-hidden="true" />
           </div>
-          <div className="ep-proof-label">BSC on-chain execution leg</div>
-          <div className="ep-proof-sub">Direct BSC finality + refundable gas dust</div>
+          <div className="ep-proof-label">Live BSC execution routes</div>
+          <div className="ep-proof-sub">Four.meme TokenManager2 &amp; PancakeSwap V2/V3</div>
         </div>
       </section>
 
-      {/* 3. Architectural 2-Panel Comparison (Live Mainnet vs Next Unlock) */}
+      {/* 3. Architectural 2-Panel Comparison (Verified Mainnet Execution vs Honest Threat Model) */}
       <section className="ep-band">
         <div className="ep-band-head">
-          <h2 className="ep-band-h2">Built on @unrlzd/blindfill with a clear path to Direct Solver Bus WS</h2>
-          <span className="ep-state-text is-muted">Live today · Roadmap next</span>
+          <h2 className="ep-band-h2">Verified BNB Chain execution &amp; honest threat model</h2>
+          <a
+            href="https://github.com/UNRLZD/blindfill-bnb/blob/main/THREAT_MODEL.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ep-action-btn"
+          >
+            <span>Read THREAT_MODEL.md ↗</span>
+          </a>
         </div>
 
         <div className="ep-spec-compare">
@@ -479,9 +525,9 @@ export function SdkPreviewTab(props: {
             <div className="ep-spec-head">
               <div>
                 <div className="ep-spec-title">Live Today on BNB Chain</div>
-                <div className="ep-spec-sub">Attested Intel TDX Enclave (Phala dstack) + 1Click HTTP</div>
+                <div className="ep-spec-sub">Attested Intel TDX Enclave (Phala dstack) + NEAR Intents</div>
               </div>
-              <span className="ep-spec-tag num">SHIPPED</span>
+              <span className="ep-spec-tag num">MAINNET</span>
             </div>
 
             <div className="ep-spec-rows">
@@ -502,17 +548,17 @@ export function SdkPreviewTab(props: {
               <div className="ep-spec-head-enclave">
                 <DotEnclaveRing size={44} className="ep-spec-enclave-mark" />
                 <div>
-                  <div className="ep-spec-title">With NEAR Confidential Solver Slot</div>
+                  <div className="ep-spec-title">What Stays Private &amp; Known Limits</div>
                   <div className="ep-spec-sub is-light">
-                    Direct Solver Bus WS (targets sub-2 s BNB fills) + Multi-Solver Depth
+                    What is hidden on BSC and what observers or relays still see
                   </div>
                 </div>
               </div>
-              <span className="ep-spec-tag is-solid num">SOLVER SLOT</span>
+              <span className="ep-spec-tag is-solid num">THREAT MODEL</span>
             </div>
 
             <div className="ep-spec-rows">
-              {SLOT_UNLOCK_SPECS.map((item) => (
+              {THREAT_MODEL_SPECS.map((item) => (
                 <div key={item.label} className="ep-spec-row">
                   <div className="ep-spec-k">
                     <ArrowUpRight size={14} className="pos" strokeWidth={2.3} aria-hidden="true" />
@@ -635,7 +681,7 @@ export function SdkPreviewTab(props: {
           <div className="ep-pane-head">
             <span className="ep-pane-title">
               <img src="/logos/near-intents.jpg" alt="" width={18} height={18} className="ep-logo-sq" />
-              <span>1Click BNB Float Rebalancing &amp; Posture</span>
+              <span>Live BNB Rebalance &amp; Mainnet Receipts</span>
             </span>
             <span
               className={
@@ -696,31 +742,27 @@ export function SdkPreviewTab(props: {
 
             <div className="ep-kv-section">
               <div className="ep-kv-head">
-                <span className="ep-kv-title">BNB Chain Execution Architecture</span>
-                <span className="muted-xs">BSC Mainnet (56)</span>
+                <span className="ep-kv-title">Verified Mainnet BSC Receipts (2-RPC Confirmed)</span>
+                <span className="muted-xs">BscScan · chainId 56</span>
               </div>
               <div className="ep-kv-list">
-                <div className="ep-kv-row">
-                  <span className="ep-kv-left">
-                    <img src="/chains/near.svg" alt="" width={15} height={15} />
-                    <span>NEAR Private Transfer (intents.far)</span>
-                  </span>
-                  <span className="ep-kv-val num">≈ 2.9s · $0.000 fee</span>
-                </div>
-                <div className="ep-kv-row">
-                  <span className="ep-kv-left">
-                    <img src="/chains/bnb.svg" alt="" width={15} height={15} />
-                    <span>Four.meme TokenManager2 Buy + Gas Dust</span>
-                  </span>
-                  <span className="ep-kv-val num">≈ 1.2s · refundable dust</span>
-                </div>
-                <div className="ep-kv-row">
-                  <span className="ep-kv-left">
-                    <img src="/chains/bnb.svg" alt="" width={15} height={15} />
-                    <span>PancakeSwap V2/V3 Spot Fill + Exit</span>
-                  </span>
-                  <span className="ep-kv-val num">≈ 1.3s · local calldata guard</span>
-                </div>
+                {VERIFIED_MAINNET_PROOFS.map((proof) => (
+                  <div key={proof.txHash} className="ep-kv-row">
+                    <span className="ep-kv-left">
+                      <img src="/chains/bnb.svg" alt="" width={15} height={15} />
+                      <span>{proof.label}</span>
+                    </span>
+                    <a
+                      href={`https://bscscan.com/tx/${proof.txHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ep-kv-val num"
+                      style={{ color: "#f4f4f2", textDecoration: "underline", textUnderlineOffset: "3px" }}
+                    >
+                      {proof.meta} ↗
+                    </a>
+                  </div>
+                ))}
               </div>
             </div>
 

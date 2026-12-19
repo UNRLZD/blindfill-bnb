@@ -91,7 +91,7 @@ export function ZeroCustodyInspector(props: {
           <div className="ep-hero-kpis">
             <div>
               <div className="ep-kpi-val num">$0</div>
-              <div className="ep-kpi-lbl">Custodial balance-sheet liability</div>
+              <div className="ep-kpi-lbl">User funds held by UNRLZD</div>
             </div>
             <div>
               <div className="ep-kpi-val">Client-Only</div>
@@ -206,6 +206,15 @@ export function ZeroCustodyInspector(props: {
                 <span>Verify full DCAP quote on Phala Trust Center ↗</span>
               </a>
             )}
+            <a
+              href="https://github.com/UNRLZD/blindfill-bnb/blob/main/THREAT_MODEL.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ep-action-btn"
+              data-testid="tdx-threat-model-link"
+            >
+              <span>Threat Model ↗</span>
+            </a>
           </div>
         </div>
 
@@ -289,7 +298,7 @@ export function ZeroCustodyInspector(props: {
               </div>
 
               <div className="ep-tdx-row">
-                <span className="ep-tdx-k">Structural Pin &amp; Binding Check</span>
+                <span className="ep-tdx-k">Pinned Enclave Check</span>
                 <div className="ep-tdx-v">
                   <span className={`ep-tdx-val num ${attEval.check?.ok ? "is-bright" : "is-warn"}`}>
                     {attEval.check?.ok

@@ -1,26 +1,25 @@
 # What Is New in BlindFill BNB
 
+BlindFill BNB builds on top of UNRLZD's open SDK and Intel TDX solver. Here is the exact split between prior work and what was built new for BNB Chain and Four.meme.
+
 ## Prior Work (Credited)
 
-BlindFill BNB builds directly on UNRLZD's prior open SDK and Solver infrastructure in [`@unrlzd/blindfill`](https://www.npmjs.com/package/@unrlzd/blindfill) (`0.2.0`):
-
-- **Client key derivation & signing (`@unrlzd/blindfill`):** Domain-separated SHA-512 root expansion, SLIP-0010 Ed25519 `intents.far` account derivation (`m/44'/397'/2'/0'/0'`), BIP-32 secp256k1 fresh EVM wallet derivation (`m/44'/60'/0'/0/i`), local EIP-1559 transaction signing, `verifyTransferIntentPayload`, and `scanDerivedWallets`.
-- **Settlement rail & Solver core:** `ConfidentialIntentsRail` (1Click HTTP `intents.far` clearing), `BlindFillClient` quote validation, `FloatLedger` reservation/locking and HMAC-salted `deliveredPositions` closed-loop sell enforcement, `AutoRebalancer` single-flight float top-ups, and `inflight-obligations.json` crash journaling.
-- **Intel TDX enclave deployment:** Live Phala Cloud `dstack` enclave (`App ID 61efc8efa1af05aded750b9ad0f7ca27e4601a3d`, `--no-dev-os`, `--no-public-logs`) with Let's Encrypt ACME TLS terminating inside the enclave (`dstack-ingress:2.8`) and public verification on `trust.phala.com`.
-- **Prior chain executors:** NEAR (Rhea/Ref + NEP-366 gasless sells), Solana (Jupiter V0 + Jito), Base (`8453`), and Robinhood Chain (`4663`).
+- **Key derivation and signing (`@unrlzd/blindfill`):** SHA-512 root expansion, SLIP-0010 Ed25519 `intents.far` derivation (`m/44'/397'/2'/0'/0'`), BIP-32 secp256k1 wallet derivation (`m/44'/60'/0'/0/k`), local EIP-1559 transaction signing, `verifyTransferIntentPayload`, and `scanDerivedWallets`.
+- **Settlement rail and solver core:** `ConfidentialIntentsRail` (1Click HTTP `intents.far` clearing), `BlindFillClient`, `FloatLedger` float locks, HMAC-salted `deliveredPositions` closed-loop sell enforcement, `AutoRebalancer`, and `inflight-obligations.json` crash journaling.
+- **Intel TDX enclave host:** Phala Cloud `dstack` enclave (`App ID 61efc8efa1af05aded750b9ad0f7ca27e4601a3d`, `--no-dev-os`, `--no-public-logs`) with Let's Encrypt ACME TLS inside the enclave (`dstack-ingress:2.8`).
+- **Prior chain executors:** NEAR (Rhea/Ref and NEP-366 gasless sells), Solana (Jupiter V0 and Jito), Base (`8453`), and Robinhood Chain (`4663`).
 
 ## Built New for BlindFill BNB
 
-Everything below is new for this standalone BNB Chain & Four.meme release (`https://bnb.unrealized.trade`):
-
-1. **BNB Chain execution (`chainId: 56`):** Added BSC support across `@unrlzd/blindfill` `0.2.0`, fresh `W_i` derivation on `chain: "bnb"`, BNB float budgeting, and BNB-specific leg overhead and gas-dust refund handling.
-2. **Four.meme bonding-curve routing:** Integrated `TokenManager2` and `Helper3` quoting/execution for active Four.meme bonding curves, surfaced live `bondingProgressPct` in discovery and chart headers, and wired PancakeSwap V2 / V3 smart-router fallback for graduated and open-market pairs.
-3. **Cloudflare Pages allowlisted edge proxy:** Added `functions/api/[[path]].ts` to forward strictly allowlisted `/api/*` solver routes under tight CSP headers (`public/_headers`) with zero solver secrets in the browser bundle.
-4. **Strictly-BNB monochrome terminal UI:** Standalone Vite + React 19 app styled to the UNRLZD black-and-white design bar (`Schibsted Grotesk` + `Chivo Mono`, `#50e397` / `#f16a6a` reserved strictly for buy/sell CTAs, deltas, and candles), featuring:
-   - `All` / `Four.meme` / `PancakeSwap` discovery with paste-any-BEP-20-CA read-only lookup
-   - Live `klinecharts@10.0.3` candles across `1m / 5m / 15m / 1H / 4H / 1D` with 4s SSE updates
-   - Instant Private Buy / Sell ticket with Direct vs Stealth Split toggle, slippage popover, transparent fee display (`1.50% / 0.50%`, or `1.20% / 0.40%` Founding Beta), and collapsible Execution Trace
-   - Responsive mobile tab navigation (`Chart`, `Trade`, `Tokens`, `Privacy`) with zero horizontal overflow at `390×844`
-5. **Dual Access Gate & self-funded beta drawer:** Judges land straight in read-only mode with live charts and TDX proof visible, then choose `Judge Demo` (`demo_code`, `$10` faucet / `$2` max swap) or `Private Beta` (`beta_invite`, Ed25519 challenge-response, local root seed create/import/backup, self-funded 1Click deposit/withdraw drawer at `$0` BlindFill fee).
-6. **Privacy Proof Panel:** Dedicated side-by-side comparison of public BSC transactions versus confidential `intents.far` state, live pinned Intel TDX attestation inspector (`MRTD`, `composeHash`, `RTMR3`, `App ID`, raw DCAP quote bytes, Phala Trust Center link), Proxy vs Direct public BSC RPC toggle, interactive `W_0..W_n` wallet scanner, and downloadable recovery kit.
-7. **Scoped verification & CI:** SSR component render tests (`tests/ui.test.tsx`), unit tests covering proxy allowlist/limits/sell guards/attestation/API, and `.github/workflows/ci.yml` running `pnpm typecheck`, `pnpm test`, `pnpm build`, and `gitleaks`.
+1. **BNB Smart Chain (`chainId: 56`) in `@unrlzd/blindfill@0.2.0` and the live enclave.**
+   Added `"bnb"` across the SDK, CLI (`--chain=bnb`), solver float ledger, and live Phala TDX enclave (re-pinned `composeHash` and `RTMR3`). Parameterized BSC gas pricing and bundled refundable `0.00035 BNB` gas dust atomically into fresh `W_k` wallets so traders do not need to pre-fund gas.
+2. **Four.meme bonding-curve and PancakeSwap V2/V3 routing.**
+   Wired Four.meme `TokenManager2` (`0x5c952063c7fc8610FFDB798152D69F0B9550762b`) and `TokenManagerHelper3` for active bonding-curve quotes, buys, and sells, surfacing live `bondingProgressPct` in the rail and chart header. Added PancakeSwap V2 and V3 SmartRouter routing for graduated and open-market BEP-20 tokens.
+3. **Local BNB sell calldata ABI verification (`src/lib/limits.ts`).**
+   Before signing any sell locally, the browser decodes every step: ERC-20 `approve` spender and amount, Four.meme `sellToken` token and amount, PancakeSwap V2 swap recipient and amount, and PancakeSwap V3 `multicall` (`exactInputSingle` plus `unwrapWETH9` recipient). Buy paths verify `verifyTransferIntentPayload`, `FAR_USDC`-only totals, BNB overhead caps, and independent DexScreener BSC spot prices when indexed.
+4. **Hardened Cloudflare Pages edge proxy (`functions/api/[[path]].ts`).**
+   Allowlists only required BlindFill routes to `solver.unrealized.trade`. It blocks admin endpoints, pause routes, non-BNB RPC proxies, redirects, and non-image logos. For `/v1/rpc-proxy/bnb`, it parses the JSON-RPC body so only `eth_getBalance` and `eth_call` pass. It forwards `authorization` only on `/v1/rail/v0/account/balances`, and sets `default-src 'none'; sandbox` on every `/api/*` reply.
+5. **Ungated BNB-only `MVP | POC` trading terminal (`https://bnb.unrealized.trade`).**
+   Opens straight into live BNB markets with a clean top-right `Login` modal for pre-funded judge demo codes (`$10` faucet, `$5` max swap). Includes `All | Four.meme | PancakeSwap` discovery, paste-any-`0x` BEP-20 lookup, `klinecharts@10.0.3` 5m candles with drawing tools, Direct and Stealth Split execution, `POC -> Zero-Custody` with live TDX pins and Proxy/Direct BSC RPC wallet scan, `POC -> Architecture & SDK` with clickable mainnet BscScan receipts, and the bottom-right `AI / CLI` dock (`--chain=bnb`).
+6. **Automated tests, CI, and 2-RPC mainnet verification.**
+   Added `35` Vitest tests across 6 suites (`tests/{proxy,limits,sell-guard,attestation,api,ui}.test.*`), GitHub Actions CI with SHA-256-verified `gitleaks v8.30.1`, independent Claude Opus security audits, and live 2-RPC verified mainnet Buy -> 100% Sell round-trips on both Four.meme (`BLIQ`) and PancakeSwap (`CAKE`).

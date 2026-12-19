@@ -1,77 +1,86 @@
-# Threat Model — BlindFill BNB
+# Threat Model: BlindFill BNB
 
-This document covers threat actors, trust boundaries, cryptographic guarantees, and honest residual risks for `bnb.unrealized.trade` and the BlindFill Solver on BNB Chain (`chainId: 56`).
+Public blockchains leak your wallet history on the first swap. On BNB Smart Chain (`chainId: 56`), buying a Four.meme or PancakeSwap token from a funded wallet links your deposit address to every trade that follows. BlindFill BNB breaks that link by keeping USDC inside NEAR Confidential Intents (`intents.far`) and delivering tokens into a fresh, zero-history BSC wallet (`W_k`) derived on your device.
+
+Below is who can attack this setup, what each layer protects, and where the real limits sit today.
 
 ## 1. Threat Actors
 
-- **Public chain observer (Bubblemaps, Arkham, copy-bots):** Reads all BSC transactions, token holder graphs, timing, and amounts to cluster wallets and copy entries.
-- **Curious or compromised host operator:** Controls the VPS/hypervisor outside the Intel TDX trust domain and tries to inspect Solver memory, inject code, or swap TLS certificates.
-- **Malicious or buggy token / spoofed quote:** Attempts to drain funds via deceptive BEP-20 contracts, inflated quotes, honeypots, or mismatched routing payloads.
-- **Network / proxy attacker:** Attempts SSRF, path traversal, open-proxy abuse against the edge proxy, or replay of signed intents / quotes / deposit addresses.
-- **Passive RPC observer:** Logs client IP addresses alongside queried BSC wallet addresses to correlate a user's derived `W_i` accounts.
+- **Public chain trackers and copy-bots (Bubblemaps, GMGN, Cielo, Arkham).** They watch BSC blocks, holder graphs, funding edges, sizes, and timing to cluster wallets and copy entries.
+- **Host or cloud operator.** Anyone controlling the VPS or hypervisor outside the Intel TDX enclave who tries to read solver memory, tamper with code, or swap TLS certificates.
+- **Malicious token, spoofed quote, or tampered sell payload.** A bad contract or compromised server returning an inflated quote, an unallowlisted spender, or a swap that routes sell proceeds to an attacker.
+- **Network or proxy abuser.** Someone probing the Cloudflare Pages proxy for SSRF, path traversal, admin endpoints, mutating RPC calls, or replay of signed intents.
+- **Passive RPC observer.** A public BSC RPC provider logging your IP address alongside the `W_k` addresses your browser queries.
 
 ## 2. Trust Boundaries
 
 ```text
-[User Device]
-  - Holds 32-byte root seed, intents.far Ed25519 key, and W_i secp256k1 keys
-  - Verifies quote fields, sell payload targets, and TDX structural bindings
+Browser / Device
+  - Holds the 32-byte demo root seed, intents.far Ed25519 key, and W_k secp256k1 keys
+  - Checks quote amounts, transfer intent fields, sell calldata ABI, and TDX pins locally
        |
-       | HTTPS (strict CSP, zero inline scripts)
+       | HTTPS (script-src 'self', frame-ancestors 'none')
        v
-[Cloudflare Pages Edge Proxy: functions/api/[[path]].ts]
-  - Forwards strictly allowlisted paths to solver.unrealized.trade
-  - Rejects arbitrary hosts, methods, and non-allowlisted RPC methods
+Cloudflare Pages Edge Proxy (functions/api/[[path]].ts)
+  - Forwards only allowlisted BlindFill GET/POST routes to solver.unrealized.trade
+  - Blocks admin paths, non-BNB RPCs, redirects, non-image logos, and mutating RPC methods
+  - Sets Content-Security-Policy: default-src 'none'; sandbox on all /api/* replies
        |
-       | HTTPS (Let's Encrypt ACME TLS terminated inside enclave via dstack-ingress:2.8)
+       | HTTPS (Let's Encrypt ACME TLS terminated inside the enclave via dstack-ingress:2.8)
        v
-[Phala Cloud Intel TDX Enclave: App ID 61efc8efa1af05aded750b9ad0f7ca27e4601a3d]
-  - Executes quotes, float locks, Four.meme/PancakeSwap buys, closed-loop sells
-  - Transient inflight-obligations.json during fill window; unlinked on completion
-  - HMAC-SHA256 salted deliveredPositions keys (no plaintext userFarId -> W_i table)
+Phala Cloud Intel TDX Enclave (App ID 61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
+  - Quotes fills, locks float, executes Four.meme / PancakeSwap buys, credits closed-loop sells
+  - Writes inflight-obligations.json only during the fill window, then deletes it on finish
+  - Keys deliveredPositions with HMAC-SHA256 salt (no plaintext userFarId -> W_k table)
        |
-       +--> [NEAR Confidential Intents / 1Click HTTP] (Layer 1 private USDC leg)
-       +--> [Public BSC Chain: Four.meme / PancakeSwap] (Layer 2 public DEX leg)
+       +--> NEAR Confidential Intents / 1Click HTTP (Layer 1 private USDC leg)
+       +--> Public BNB Smart Chain (56): Four.meme / PancakeSwap (Layer 2 public DEX leg)
 ```
 
-## 3. What Public BSC Sees vs What Stays Confidential
+## 3. What Public BSC Sees vs What Stays Hidden
 
-| Surface | Public BSC Observer Sees | Stays Confidential |
+| Action | Public BSC Observer Sees | Hidden From Public BSC |
 | --- | --- | --- |
-| Buy entry | Solver hot wallet calls Four.meme `TokenManager2` or PancakeSwap V2/V3 and delivers tokens + gas dust to fresh `W_i` | Trader identity, `intents.far` account ID, funding origin, and prior `W_j` wallets |
-| Private cash | Zero public BSC transactions | Private `intents.far` USDC balance, deposit history, and builder/invite metadata |
-| Sell exit | `W_i` approves and swaps back to Solver float; no link back to trader's deposit wallet | Net USDC credit to trader's `intents.far` account and gas-dust refund accounting |
-| Custody at rest | Tokens sit directly in user-derived `W_i` | `$0` resting USDC custody held by UNRLZD; idle USDC remains self-custodial in `intents.far` |
+| **Buy** | Solver float wallet calls Four.meme `TokenManager2` (`0x5c95…762b`) or PancakeSwap V2/V3 and sends tokens plus `0.00035 BNB` gas dust to fresh `W_k`. | Your identity, `intents.far` account ID, funding source, and prior `W_j` wallets. |
+| **Idle cash** | Zero BSC transactions. | Your private `intents.far` USDC balance and transfer history. |
+| **Sell** | `W_k` approves an allowlisted router and swaps back to the solver float. No link back to your deposit wallet. | Net USDC credited to your `intents.far` account and gas-dust refund math. |
+| **Custody** | Tokens sit directly in your device-derived `W_k` (`m/44'/60'/0'/0/k`). | `$0` user funds held by UNRLZD. Idle USDC stays in your own `intents.far` account. |
 
-## 4. Hardware Intel TDX Attestation & Binding
+## 4. Intel TDX Enclave Pinning
 
-The production Solver runs inside a Phala Cloud Intel TDX enclave (`--no-dev-os`, `--no-public-logs`) verifiable at `https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d`.
+The live solver runs on Phala Cloud Intel TDX (`--no-dev-os`, `--no-public-logs`). Anyone can inspect the hardware quote at `https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d`.
 
-- **Pinned measurements:**
+- **Pinned values checked in `src/api.ts` (`evaluateLiveAttestation`) and tested in `tests/attestation.test.ts`:**
   - `App ID`: `61efc8efa1af05aded750b9ad0f7ca27e4601a3d`
   - `MRTD`: `2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70`
   - `composeHash`: `032648fcc52a9d824dd3c5bc2caba885d11edc849be930522c6065c4171fdba8`
   - `RTMR3`: `1af3880e331a550c19c0bc81806778f787aaed4a68549dd2c2e22418ef7f27ab6d942eab78e6994111cde77af76bcb86`
   - `GHCR digest`: `ghcr.io/unrlzd/blindfill-solver@sha256:5e5bba576c7c4138b651c7193411bdab75ec5459448c2cc083649f8ffdff3435`
-- **Hardware `report_data` binding:** `DstackAttestationProvider` binds `SHA256(tlsPubkeySha256 || solverFarId || canonicalChainAddrs)` for the enclave's live Let's Encrypt ACME TLS certificate into Intel TDX DCAP Quote v4 `report_data`.
-- **Important client verification note:** `@unrlzd/blindfill`'s `verifyTdxAttestation()` validates structural fields (`mode`, pinned `MRTD`, `composeHash`, `RTMR3`, and `report_data` binding) inside the browser. Because browser HTTPS terminates at Cloudflare Pages before reaching the Solver enclave, the browser badge reads **TDX Pins OK** rather than claiming end-to-end cryptographic DCAP verification of each quote/fill. Full hardware DCAP quote-chain verification runs via Phala Trust Center (or a caller-supplied DCAP `tdxQuoteVerifier`).
-- Non-TEE/local hosts report `mode: "phase1-non-tee"` and `teeVerified: false`.
+- **Certificate binding.** `DstackAttestationProvider` hashes `tlsPubkeySha256 || solverFarId || canonicalChainAddrs` into Intel TDX DCAP Quote v4 `report_data` (`5,010` bytes live).
+- **What the browser checks vs what Phala Trust Center checks.** In the browser, `@unrlzd/blindfill` checks that `mode === "phase2-intel-tdx"`, the pinned `MRTD`, `composeHash`, and `RTMR3` match, and `report_data` matches the enclave keys. Because Cloudflare Pages terminates HTTPS before forwarding to the enclave, full Intel DCAP certificate-chain verification happens on Phala Trust Center (or via a Node/CLI DCAP verifier). We label this directly in the UI rather than pretending the browser verifies the full DCAP chain.
+- Local or non-TEE hosts report `mode: "phase1-non-tee"` and `teeVerified: false`.
 
-## 5. Client-Side & Edge Controls
+## 5. Client and Edge Guards
 
-- **Local key isolation:** Device root seeds are generated and used strictly in the browser (`demo_code` stores a per-code disposable seed in `localStorage` for session recovery; `beta_invite` persistence is **off by default** and opt-in via "Remember in this browser"). Both `intents.far` Ed25519 signatures and `W_i` secp256k1 signatures run client-side. Private beta login strictly validates the exact `blindfill-beta-auth:v1:` challenge format, account ID, and expiry before signing — rejecting any JSON or intent payload.
-- **Pre-sign intent & quote verification:** `executePrivateBuy` verifies `token.executable === true`, ties `BigInt(quote.payAmount)` directly to `quote.payAmountUsd` (within `$0.01`), applies the BNB overhead cap (`2% + $0.28`), runs DexScreener independent price sanity checks when available, and calls `verifyTransferIntentPayload()` before signing.
-- **Client-side sell calldata guard & allowlist:** Before signing sells, `validateBnbSellSteps()` requires a non-empty attested `solverChainAddress`, `chainId === 56`, max 1 `sweep` / 2 `sweep-bonus` steps, and decodes calldata: token calls must be ERC-20 `approve(spender ∈ ALLOWED_BNB_ROUTERS, amount ≤ sellRaw)`; Four.meme `sellToken` must target the held token; PancakeSwap V2 swaps must route proceeds strictly to the Solver address.
-- **Replay protection:** Single-use `consumedDeposits`, `consumedQuotes`, and `consumedTxHashes` persist atomically (`0600`) on the Solver.
-- **Cloudflare Pages allowlist:** `functions/api/[[path]].ts` proxies only allowlisted BlindFill routes, inspects `/v1/rpc-proxy/bnb` bodies to permit only `eth_getBalance` and `eth_call`, forwards `authorization` solely on `/v1/rail/v0/account/balances`, enforces `image/{png,jpeg,webp,gif}` on `/v1/logo-proxy`, blocks redirects, and adds `Content-Security-Policy: default-src 'none'; sandbox` on all `/api/*` responses.
-- **Content Security Policy:** `public/_headers` enforces `script-src 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, and scoped `connect-src` (`style-src 'unsafe-inline'` supports runtime chart/toast styling; `img-src https:` permits token icon fallback URLs).
+- **Keys stay on your device.** Demo root seeds are created in the browser (`getOrCreateBrowserDemoSeed` in `src/api.ts`) and never sent to `/v1/demo/login`. Only the derived public `clientFarAccountId` is sent. Both `intents.far` Ed25519 signatures and `W_k` secp256k1 signatures run locally.
+- **Pre-sign buy checks (`src/api.ts`, `src/lib/limits.ts`).** Before signing a buy, the client confirms `token.executable === true`, checks that `BigInt(quote.payAmount)` matches `quote.payAmountUsd` within `$0.01`, enforces the BNB overhead cap (`2% + $0.28`), checks DexScreener BSC spot when a pool is indexed (falling back to catalog price on pre-graduation Four.meme curves), runs `verifyTransferIntentPayload()` on every payment branch, and rejects any token other than `FAR_USDC`.
+- **Local sell calldata decoding (`validateBnbSellSteps` in `src/lib/limits.ts`, tested in `tests/sell-guard.test.ts`).**
+  - Rejects any non-`evm-steps` payload, requires `chainId === 56`, requires a non-empty `solverChainAddress` matching the buy fill, caps steps at `1..5`, and allows at most `1` `sweep` and `2` `sweep-bonus` steps (empty data, solver recipient only, `<= 5 BNB`).
+  - Decodes every contract call before signing:
+    - Token contract: only ERC-20 `approve(0x095ea7b3)` with `spender` in `ALLOWED_BNB_ROUTERS` and `amount <= sellRaw`.
+    - Four.meme `TokenManager2` (`0x5c95…762b`): only `sellToken(0x3e11741f)` for the held token with `amount <= sellRaw`.
+    - PancakeSwap V2 (`0x10ed…024e`): only `swapExactTokensForETHSupportingFeeOnTransferTokens(0x791ac947)` with `recipient == attestedSolver` and `amountIn <= sellRaw`.
+    - PancakeSwap V3 SmartRouter (`0x13f4…68dd4`): only `multicall(0xac9650d8)` containing two calls: `exactInputSingle(0x04e45aaf)` (`tokenIn == heldToken`, `recipient` is router `ADDRESS_THIS` or `attestedSolver`, `amountIn <= sellRaw`) followed by `unwrapWETH9(0x49404b7c)` (`recipient == attestedSolver`).
+- **Cloudflare Pages proxy (`functions/api/[[path]].ts`, tested in `tests/proxy.test.ts`).** Allowlists only required BlindFill GET/POST routes, blocks path traversal, encoded slashes, admin endpoints, and non-BNB RPC proxies, parses `/v1/rpc-proxy/bnb` bodies so only read-only `eth_getBalance` and `eth_call` pass, forwards `authorization` solely on `/v1/rail/v0/account/balances`, requires `image/{png,jpeg,webp,gif}` on `/v1/logo-proxy`, blocks redirects, and sets `Content-Security-Policy: default-src 'none'; sandbox`.
+- **Browser CSP (`public/_headers`).** Locks down `script-src 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, and scoped `connect-src`.
+- **Replay protection.** Single-use `consumedDeposits`, `consumedQuotes`, and `consumedTxHashes` persist atomically (`0600`) inside the enclave.
 
-## 6. Residual Risks & Honest Limitations
+## 6. Known Limits and Residual Risks
 
-1. **1Click Layer-1 relay visibility:** Layer-1 private transfers currently settle over `OneClickFarTransport` (1Click HTTP) rather than direct `SolverBusWsTransport` (pending NEAR Confidential Solver Slot approval). As a result, the `intents.far` shard committee, SHIELD screening, and the 1Click relay observe Layer-1 transfers.
-2. **Post-`BUY_STARTED` manual recovery boundary:** During the ~2–5 s BSC fill window, transient refund metadata is written to `inflight-obligations.json` and unlinked immediately upon completion. Pre-broadcast failures refund automatically, whereas a crash after `BUY_STARTED` is intentionally *not* blind-refunded to prevent double-spend. Until the automated post-`BUY_STARTED` on-chain reconciler ships, mid-broadcast crashes require manual operator reconciliation.
-3. **RPC network metadata:** Calling public BSC RPC nodes directly exposes the browser's IP address alongside scanned `W_i` addresses. Routing scans through `/api/v1/rpc-proxy/bnb` (default), a personal VPN, or a private RPC reduces IP clustering.
-4. **Amount/timing & post-exit correlation:** Public chain observers still see swap sizes and block timestamps on BSC. **Stealth Split** splits eligible orders across multiple fresh `W_i` addresses with staggered timing, and users should avoid consolidating dust or tokens from multiple `W_i` wallets into a single public address.
-5. **TDX side-channels & runtime stack:** Standard Intel TDX hardware side-channel limits apply. The Solver currently runs in TypeScript ahead of the planned static Rust enclave binary (`solver-rs`).
-6. **External protocol & liquidity risk:** Four.meme bonding-curve graduation transitions, PancakeSwap liquidity/MEV/sandwich exposure, unverified BEP-20 contracts, and external RPC or 1Click outages sit outside BlindFill's control.
-7. **Browser-side key exposure:** A compromised browser extension, malware, or physical device access can read any root seed stored in `localStorage`. Users holding meaningful beta balances should download their recovery kit and clear saved browser roots on shared machines.
+1. **1Click Layer-1 relay visibility.** Private `intents.far` transfers currently run over `OneClickFarTransport` (1Click HTTP) instead of direct WebSocket clearing. The `intents.far` shard committee, SHIELD screening, and the 1Click relay can see Layer-1 transfers. Public BSC explorers and chain trackers still see no link.
+2. **Swap size and timing on BSC.** Public observers still see trade amounts and block timestamps on BNB Chain. **Stealth Split** splits buys across 2 to 3 fresh `W_k` wallets with staggered delays. Do not consolidate tokens or leftover dust from multiple `W_k` wallets into one public address.
+3. **Mid-broadcast crash window.** During the 2 to 5 second BSC fill window, temporary refund data sits in `inflight-obligations.json` and is deleted as soon as the fill finishes. Failures before broadcast refund automatically. A crash after `BUY_STARTED` is not auto-refunded (to avoid double-spend) and requires operator reconciliation until the automated on-chain reconciler ships.
+4. **RPC IP metadata.** Using **Direct BSC RPC** in the `Zero-Custody` scanner sends your browser IP to public BSC nodes alongside the scanned `W_k` addresses. Default **Proxy RPC** (`/api/v1/rpc-proxy/bnb`) or a VPN avoids that leak.
+5. **TDX side-channels and runtime.** Standard Intel TDX side-channel limits apply. The solver runs in TypeScript inside `dstack` today ahead of a planned static Rust binary.
+6. **External protocol risk.** Four.meme graduation transitions, PancakeSwap liquidity/MEV, unverified BEP-20 hooks, and external RPC or 1Click outages sit outside BlindFill's control.
+7. **Browser storage.** Demo seeds saved in `localStorage` can be read by a malicious browser extension or anyone with local access to your machine. Download your Recovery Kit (`.json`) in `POC -> Zero-Custody` and clear browser storage on shared devices.

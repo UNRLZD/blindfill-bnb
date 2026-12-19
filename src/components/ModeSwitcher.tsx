@@ -18,7 +18,7 @@ export const MODE_DESCRIPTIONS: Readonly<Record<AppMode, ModeDescriptor>> = {
     label: "MVP",
     title: "Minimum Viable Product",
     badge: "TERMINAL",
-    body: "Private BNB Chain & Four.meme trading terminal. Live charts, drawing tools, trade tape, and Direction A PnL share cards.",
+    body: "Private BNB Chain & Four.meme trading terminal. Live charts, drawing tools, trade tape, and PnL share cards.",
   },
   poc: {
     id: "poc",

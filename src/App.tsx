@@ -866,7 +866,7 @@ export function App() {
                 className={`poc-nav-btn ${pocTab === "sdk" ? "active" : ""}`}
                 onClick={() => setPocTab("sdk")}
               >
-                SDK &amp; Solver Slot
+                Architecture &amp; SDK
               </button>
             </nav>
           )}
@@ -1029,7 +1029,7 @@ export function App() {
             className={`poc-mob-subnav-btn ${pocTab === "sdk" ? "active" : ""}`}
             onClick={() => setPocTab("sdk")}
           >
-            SDK &amp; Solver Slot
+            Architecture &amp; SDK
           </button>
         </nav>
       )}

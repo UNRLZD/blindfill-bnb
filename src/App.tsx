@@ -13,7 +13,6 @@ import {
   fetchSettlementHealth,
   fetchTickers,
   readFarUsdcBalance,
-  toAuthSession,
   type CatalogToken,
   type DemoAuthSession,
   type PositionRecord,
@@ -38,10 +37,9 @@ import {
   tokenGroupKey,
 } from "./lib/positionGroups.js";
 import { AgentCliDock } from "./components/AgentCliDock.js";
-import { DemoGate } from "./components/DemoGate.js";
-import { DepositWithdrawDrawer } from "./components/DepositWithdrawDrawer.js";
 import { FlowVisualizer } from "./components/FlowVisualizer.js";
 import { FooterLinks } from "./components/FooterLinks.js";
+import { LoginModal } from "./components/LoginModal.js";
 import { ModeSwitcher, type AppMode } from "./components/ModeSwitcher.js";
 import { MvpTrenches, type ExecMode, type LastExecutionBanner } from "./components/MvpTrenches.js";
 import { SdkPreviewTab } from "./components/SdkPreviewTab.js";
@@ -97,7 +95,7 @@ export function App() {
   const [pocMobileView, setPocMobileView] = useState<PocMobileView>("swap");
   const [mobileSearchOpen, setMobileSearchOpen] = useState<boolean>(false);
   const [tokenPickerOpen, setTokenPickerOpen] = useState<boolean>(false);
-  const [cashDrawerOpen, setCashDrawerOpen] = useState<boolean>(false);
+  const [loginOpen, setLoginOpen] = useState<boolean>(false);
   const [watchlist, setWatchlist] = useState<Set<string>>(() => loadWatchlist());
 
   const [catalog, setCatalog] = useState<CatalogToken[]>([]);
@@ -179,7 +177,7 @@ export function App() {
   }, [mobileSearchOpen]);
 
   useEffect(() => {
-    if (!session || appMode !== "mvp") return;
+    if (appMode !== "mvp") return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -189,21 +187,11 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [session, appMode]);
+  }, [appMode]);
 
+  // Public live market data, Intel TDX attestation, and BNB rebalance routes load immediately without login
   useEffect(() => {
-    if (!session) return;
     setCatalogLoaded(false);
-    setExtraPrices({});
-    try {
-      const saved = localStorage.getItem(`blindfill_poc_v1:${session.farAccountId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { positions?: PositionRecord[]; walletIndex?: number };
-        if (Array.isArray(parsed.positions)) setPositions(parsed.positions);
-        if (typeof parsed.walletIndex === "number" && parsed.walletIndex >= 0) setWalletIndex(parsed.walletIndex);
-      }
-    } catch {}
-
     let active = true;
     let pollBusy = false;
     const loadFeed = async () => {
@@ -295,6 +283,38 @@ export function App() {
 
     fetchAttestation().then((a) => active && setAttestation(a)).catch(() => {});
     fetchRebalanceQuotes().then((r) => active && setRebalRoutes(r)).catch(() => {});
+
+    return () => {
+      active = false;
+      clearInterval(pollId);
+      clearInterval(tickerId);
+      clearInterval(healthId);
+      healthCtrl?.abort();
+    };
+  }, []);
+
+  // Authenticated demo session state (private intents.far balance + local positions)
+  useEffect(() => {
+    if (!session) {
+      setFarUsdc(null);
+      setPositions([]);
+      setWalletIndex(0);
+      return;
+    }
+    let active = true;
+    let nextPositions: PositionRecord[] = [];
+    let nextWalletIndex = 0;
+    try {
+      const saved = localStorage.getItem(`blindfill_poc_v1:${session.farAccountId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as { positions?: PositionRecord[]; walletIndex?: number };
+        if (Array.isArray(parsed.positions)) nextPositions = parsed.positions;
+        if (typeof parsed.walletIndex === "number" && parsed.walletIndex >= 0) nextWalletIndex = parsed.walletIndex;
+      }
+    } catch {}
+    setPositions(nextPositions);
+    setWalletIndex(nextWalletIndex);
+    setFarUsdc(null);
     readFarUsdcBalance(session)
       .then((b) => active && setFarUsdc(b))
       .catch((e) => {
@@ -303,13 +323,8 @@ export function App() {
         setError(formatted.message);
         setErrorStage(formatted.stage ?? null);
       });
-
     return () => {
       active = false;
-      clearInterval(pollId);
-      clearInterval(tickerId);
-      clearInterval(healthId);
-      healthCtrl?.abort();
     };
   }, [session]);
 
@@ -441,10 +456,10 @@ export function App() {
   );
 
   const activeSelectedKey = selectedToken ? `${selectedToken.chain}:${selectedToken.address.toLowerCase()}` : "";
-
-  if (!session) {
-    return <DemoGate onAuthenticated={setSession} />;
-  }
+  const isLoggedIn = Boolean(session);
+  const effectiveMaxSwapUsd = session?.maxSwapUsd ?? 5;
+  const openLogin = useCallback(() => setLoginOpen(true), []);
+  const closeLogin = useCallback(() => setLoginOpen(false), []);
 
   const busy = running || busySellId !== null;
 
@@ -679,19 +694,20 @@ export function App() {
   const pocChain = selectedToken?.chain ?? "bnb";
   const pocParsedUsd = Number(usdInput);
   const pocBuyLimits = computeEffectiveMaxBuyUsd({
-    maxSwapUsd: session.maxSwapUsd,
+    maxSwapUsd: effectiveMaxSwapUsd,
     farUsdc,
     chain: pocChain,
     execMode,
   });
   const pocBuyValidation = validateBuyRequest({
     usdAmount: pocParsedUsd,
-    maxSwapUsd: session.maxSwapUsd,
+    maxSwapUsd: effectiveMaxSwapUsd,
     farUsdc,
     chain: pocChain,
     execMode,
   });
   const pocBuyInlineWarn = (() => {
+    if (!isLoggedIn) return null;
     if (usdInput.trim() !== "") {
       return pocBuyValidation.ok ? null : pocBuyValidation.reason;
     }
@@ -699,7 +715,7 @@ export function App() {
       if (execMode === "split" && pocBuyLimits.effectiveMaxUsd < MIN_STEALTH_SPLIT_USD) {
         const probe = validateBuyRequest({
           usdAmount: MIN_STEALTH_SPLIT_USD,
-          maxSwapUsd: session.maxSwapUsd,
+          maxSwapUsd: effectiveMaxSwapUsd,
           farUsdc,
           chain: pocChain,
           execMode,
@@ -709,7 +725,7 @@ export function App() {
       if (pocBuyLimits.effectiveMaxUsd <= 0) {
         const probe = validateBuyRequest({
           usdAmount: 0.01,
-          maxSwapUsd: session.maxSwapUsd,
+          maxSwapUsd: effectiveMaxSwapUsd,
           farUsdc,
           chain: pocChain,
           execMode,
@@ -867,21 +883,40 @@ export function App() {
               <Search size={15} strokeWidth={2} aria-hidden="true" />
             </button>
           )}
-          {session.authMode === "beta_invite" && (
+          {session ? (
+            <>
+              <div className="bal-readout num" title="Available USDC balance" data-testid="topbar-usdc-bal">
+                <img src="/chains/usdc.svg" alt="" width={16} height={16} className="bal-ico" />
+                <span className="bal-val">{farUsdc !== null ? `$${farUsdc.toFixed(2)}` : "--"}</span>
+                <span className="bal-unit">USDC</span>
+              </div>
+              <button
+                type="button"
+                className="topbar-logout-btn"
+                data-testid="topbar-logout-btn"
+                disabled={busy}
+                onClick={() => {
+                  if (busy) return;
+                  setSession(null);
+                  setError(null);
+                  setTraceSteps([]);
+                  setLastExec(null);
+                  setLastPayload(null);
+                }}
+              >
+                Log out
+              </button>
+            </>
+          ) : (
             <button
               type="button"
-              className="topbar-cash-btn"
-              data-testid="topbar-cash-btn"
-              onClick={() => setCashDrawerOpen(true)}
+              className="topbar-login-btn"
+              data-testid="topbar-login-btn"
+              onClick={openLogin}
             >
-              Cash
+              Login
             </button>
           )}
-          <div className="bal-readout num" title="Available USDC balance" data-testid="topbar-usdc-bal">
-            <img src="/chains/usdc.svg" alt="" width={16} height={16} className="bal-ico" />
-            <span className="bal-val">{farUsdc !== null ? `$${farUsdc.toFixed(2)}` : "--"}</span>
-            <span className="bal-unit">USDC</span>
-          </div>
         </div>
       </header>
 
@@ -1014,7 +1049,7 @@ export function App() {
             onSelectToken={selectToken}
             onLiveTokenPrice={handleLiveTokenPrice}
             farUsdc={farUsdc}
-            maxSwapUsd={session.maxSwapUsd}
+            maxSwapUsd={effectiveMaxSwapUsd}
             usdInput={usdInput}
             onUsdInputChange={setUsdInput}
             execMode={execMode}
@@ -1043,6 +1078,8 @@ export function App() {
               setPocTab("trade");
               setPocMobileView("swap");
             }}
+            isLoggedIn={isLoggedIn}
+            onRequestLogin={openLogin}
           />
         ) : (
           <div className="poc-stage">
@@ -1175,7 +1212,11 @@ export function App() {
                           </button>
                         </div>
                         <span className="ticket-avail num">
-                          {farUsdc !== null ? `$${farUsdc.toFixed(2)} available` : "-- available"}
+                          {!isLoggedIn
+                            ? "Demo login required"
+                            : farUsdc !== null
+                              ? `$${farUsdc.toFixed(2)} available`
+                              : "-- available"}
                         </span>
                       </div>
 
@@ -1207,7 +1248,7 @@ export function App() {
                       </div>
 
                       <div className="ticket-presets">
-                        {getBuyPresets(session.maxSwapUsd).map((p) => {
+                        {getBuyPresets(effectiveMaxSwapUsd).map((p) => {
                           const presetVal = Number(p.value);
                           const presetDisabled =
                             busy ||
@@ -1254,18 +1295,30 @@ export function App() {
                         type="button"
                         className="ticket-cta ticket-cta-buy"
                         data-testid="poc-buy-cta"
-                        disabled={busy || !selectedToken || selectedToken.executable === false || !pocBuyValidation.ok}
-                        onClick={handleBuy}
+                        disabled={
+                          !isLoggedIn
+                            ? false
+                            : busy || !selectedToken || selectedToken.executable === false || !pocBuyValidation.ok
+                        }
+                        onClick={() => {
+                          if (!isLoggedIn) {
+                            openLogin();
+                            return;
+                          }
+                          void handleBuy();
+                        }}
                       >
-                        {selectedToken?.executable === false
-                          ? "Read-Only Token"
-                          : running
-                            ? execMode === "split"
-                              ? "Splitting across fresh wallets..."
-                              : `Filling ${selectedToken?.symbol ?? ""}...`
-                            : execMode === "split"
-                              ? `Stealth Split ${selectedToken?.symbol ?? ""}`
-                              : `Buy ${selectedToken?.symbol ?? ""}`}
+                        {!isLoggedIn
+                          ? "Login to Trade"
+                          : selectedToken?.executable === false
+                            ? "Read-Only Token"
+                            : running
+                              ? execMode === "split"
+                                ? "Splitting across fresh wallets..."
+                                : `Filling ${selectedToken?.symbol ?? ""}...`
+                              : execMode === "split"
+                                ? `Stealth Split ${selectedToken?.symbol ?? ""}`
+                                : `Buy ${selectedToken?.symbol ?? ""}`}
                       </button>
 
                       <SlippageControl
@@ -1291,13 +1344,14 @@ export function App() {
                 </section>
 
                 <TrackerComparison
-                  farAccountId={session.farAccountId}
+                  farAccountId={session?.farAccountId ?? null}
                   positions={positions}
                   catalog={catalog}
                   extraPrices={extraPrices}
                   busy={busy}
                   busyPositionId={busySellId}
                   onSellGroup={(wallets, pct = 100) => handleSellGroup(wallets, pct)}
+                  onRequestLogin={openLogin}
                 />
                 </div>
               </>
@@ -1309,6 +1363,7 @@ export function App() {
                 lastSignedPayload={lastPayload}
                 walletIndex={walletIndex}
                 attestation={attestation}
+                onRequestLogin={openLogin}
               />
             )}
 
@@ -1321,24 +1376,17 @@ export function App() {
         )}
       </main>
 
-      {/* Private Beta Deposit / Withdraw Drawer */}
-      {session.authMode === "beta_invite" && (
-        <DepositWithdrawDrawer
-          open={cashDrawerOpen}
-          session={toAuthSession(session)}
-          farUsdc={farUsdc}
-          onClose={() => setCashDrawerOpen(false)}
-          onRefreshBalance={() => {
-            void readFarUsdcBalance(session).then(setFarUsdc).catch(() => {});
-          }}
-        />
-      )}
+      {/* Optional Judge Demo Login Modal (product stays open & browsable without login) */}
+      <LoginModal
+        open={loginOpen}
+        onClose={closeLogin}
+        onAuthenticated={setSession}
+      />
 
       {/* Sticky Bottom-Right AI Agent & CLI Command Dock (MVP & POC) */}
       <AgentCliDock
-        inviteCode={session.inviteCode}
-        disposableRootHex={session.authMode === "beta_invite" ? undefined : session.disposableRootHex}
-        isBetaSession={session.authMode === "beta_invite"}
+        inviteCode={session?.inviteCode}
+        disposableRootHex={session?.disposableRootHex}
       />
 
       {/* Shared Select Token Slide-Up Sheet (unified across MVP & POC) */}

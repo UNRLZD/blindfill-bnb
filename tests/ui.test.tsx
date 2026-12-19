@@ -8,8 +8,8 @@ import {
   type DemoAuthSession,
 } from "../src/api";
 import { AgentCliDock, buildAgentCliSnippet } from "../src/components/AgentCliDock";
-import { DemoGate } from "../src/components/DemoGate";
-import { MODE_DESCRIPTIONS, ModeSwitcher } from "../src/components/ModeSwitcher";
+import { LoginModal } from "../src/components/LoginModal";
+import { ModeSwitcher, MODE_DESCRIPTIONS } from "../src/components/ModeSwitcher";
 import { TokenFeedRail } from "../src/components/TokenFeedRail";
 import { ZeroCustodyInspector } from "../src/components/ZeroCustodyInspector";
 
@@ -62,21 +62,26 @@ const SAMPLE_SESSION: DemoAuthSession = {
 };
 
 describe("UNRLZD BlindFill BNB UI", () => {
-  it("renders DemoGate with BNB headline, Judge Demo | Private Beta toggle, and strictly BNB marks", () => {
-    const html = renderToStaticMarkup(<DemoGate onAuthenticated={() => {}} />);
+  it("renders LoginModal strictly for BNB Judge Demo with zero Private Beta options", () => {
+    const html = renderToStaticMarkup(
+      <LoginModal open onClose={() => {}} onAuthenticated={() => {}} />,
+    );
 
-    expect(html).toContain("BlindFill BNB — Private Four.meme &amp; BSC Trading");
-    expect(html).toContain("Judge Demo");
-    expect(html).toContain("Private Beta");
+    expect(html).toContain("Sign in to trade privately");
+    expect(html).toContain("Enter invite code");
     expect(html).toContain("/chains/bnb.svg");
-    expect(html).toContain("/logos/near-intents.jpg");
     expect(html).toContain("Four.meme");
     expect(html).toContain("PancakeSwap");
-    expect(html).toContain("https://confidential.unrealized.trade/blindfill-litepaper.pdf");
-    expect(html).toContain("https://github.com/UNRLZD/blindfill-bnb");
+    expect(html).not.toContain("Private Beta");
+    expect(html).not.toContain("Remember in this browser");
     expect(html).not.toContain("/chains/sol");
     expect(html).not.toContain("/chains/base");
     expect(html).not.toContain("/chains/hood");
+
+    const closedHtml = renderToStaticMarkup(
+      <LoginModal open={false} onClose={() => {}} onAuthenticated={() => {}} />,
+    );
+    expect(closedHtml).toBe("");
   });
 
   it("renders ModeSwitcher with BNB MVP and POC descriptors", () => {
@@ -185,5 +190,33 @@ describe("UNRLZD BlindFill BNB UI", () => {
     expect(html).not.toContain("/chains/base");
     expect(html).not.toContain("/chains/hood");
     expect(html).not.toContain("4 Chains");
+
+    // Also verifies ZeroCustodyInspector renders live TDX attestation publicly when logged out
+    const loggedOutHtml = renderToStaticMarkup(
+      <ZeroCustodyInspector
+        session={null}
+        lastSignedPayload={null}
+        walletIndex={0}
+        attestation={{
+          mode: "phase2-intel-tdx",
+          teeVerified: true,
+          appId: "61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
+          measurementSha384: PINNED_TDX_MRTD,
+          composeHash: PINNED_TDX_COMPOSE_HASH,
+          rtmrs: { rtmr3: PINNED_TDX_RTMR3 },
+          reportDataHex: "00".repeat(64),
+          tlsPubkeySha256: "11".repeat(32),
+          verificationUrl: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
+          solverFarId: "solver_far",
+          chainAddresses: { near: "", solana: "", base: "", robinhood: "", bnb: "0x3333333333333333333333333333333333333333" },
+          rawQuoteHex: "aa".repeat(5010),
+          disclosure: "Live Intel TDX enclave",
+        }}
+        onRequestLogin={() => {}}
+      />,
+    );
+    expect(loggedOutHtml).toContain("Live Sealed Enclave");
+    expect(loggedOutHtml).toContain("61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
+    expect(loggedOutHtml).toContain("Login to Scan Derived BNB Chain Wallets");
   });
 });

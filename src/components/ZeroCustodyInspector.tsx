@@ -20,10 +20,11 @@ function shortHex(val: string, head = 14, tail = 10): string {
 }
 
 export function ZeroCustodyInspector(props: {
-  readonly session: DemoAuthSession;
+  readonly session: DemoAuthSession | null;
   readonly lastSignedPayload: string | null;
   readonly walletIndex: number;
   readonly attestation?: AttestationReport | null;
+  readonly onRequestLogin?: () => void;
 }) {
   const [scan, setScan] = useState<SovereignScanReport | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -32,9 +33,9 @@ export function ZeroCustodyInspector(props: {
   const [showRaw, setShowRaw] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const root = hexToBytes(props.session.disposableRootHex);
-  const far = deriveFarAccount(root);
-  const bnbWallet = deriveFreshWallet(root, "bnb", Math.max(0, props.walletIndex - 1));
+  const root = props.session ? hexToBytes(props.session.disposableRootHex) : null;
+  const far = root ? deriveFarAccount(root) : null;
+  const bnbWallet = root ? deriveFreshWallet(root, "bnb", Math.max(0, props.walletIndex - 1)) : null;
 
   function copyValue(key: string, val: string, label: string) {
     navigator.clipboard?.writeText(val).then(() => {
@@ -50,6 +51,10 @@ export function ZeroCustodyInspector(props: {
   }
 
   async function runSovereignExitScan() {
+    if (!root) {
+      props.onRequestLogin?.();
+      return;
+    }
     setScanning(true);
     setScanError(null);
     try {
@@ -344,77 +349,94 @@ export function ZeroCustodyInspector(props: {
               Each BNB order derives a deterministic secp256k1 child address locally from the session root. Private key material never leaves the browser or touches solver infrastructure.
             </p>
 
-            <div className="ep-key-table">
-              <div className="ep-key-row">
-                <div className="ep-key-left">
-                  <img src="/logos/near-intents.jpg" alt="" width={18} height={18} className="ep-logo-sq" />
-                  <div>
-                    <div className="ep-key-name">Private NEAR Account</div>
-                    <div className="ep-key-path num">intents.far · ed25519</div>
+            {props.session && far && bnbWallet ? (
+              <>
+                <div className="ep-key-table">
+                  <div className="ep-key-row">
+                    <div className="ep-key-left">
+                      <img src="/logos/near-intents.jpg" alt="" width={18} height={18} className="ep-logo-sq" />
+                      <div>
+                        <div className="ep-key-name">Private NEAR Account</div>
+                        <div className="ep-key-path num">intents.far · ed25519</div>
+                      </div>
+                    </div>
+                    <div className="ep-key-right">
+                      <span className="ep-key-addr num">
+                        {far.account.accountId.slice(0, 10)}…{far.account.accountId.slice(-6)}
+                      </span>
+                      <button
+                        type="button"
+                        className={`ep-action-btn ${copiedKey === "far" ? "is-copied" : ""}`}
+                        onClick={() => copyValue("far", far.account.accountId, "Private NEAR account")}
+                      >
+                        {copiedKey === "far" ? <Check size={10} /> : <Copy size={10} />}
+                        <span>{copiedKey === "far" ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="ep-key-row">
+                    <div className="ep-key-left">
+                      <img src="/chains/bnb.svg" alt="" width={18} height={18} />
+                      <div>
+                        <div className="ep-key-name">BNB Chain Wallet #{bnbWallet.index + 1}</div>
+                        <div className="ep-key-path num">{bnbWallet.path}</div>
+                      </div>
+                    </div>
+                    <div className="ep-key-right">
+                      <span className="ep-key-addr num">
+                        {bnbWallet.address.slice(0, 10)}…{bnbWallet.address.slice(-6)}
+                      </span>
+                      <button
+                        type="button"
+                        className={`ep-action-btn ${copiedKey === "bnb-wallet" ? "is-copied" : ""}`}
+                        onClick={() => copyValue("bnb-wallet", bnbWallet.address, "BNB Chain address")}
+                      >
+                        {copiedKey === "bnb-wallet" ? <Check size={10} /> : <Copy size={10} />}
+                        <span>{copiedKey === "bnb-wallet" ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-                <div className="ep-key-right">
-                  <span className="ep-key-addr num">
-                    {far.account.accountId.slice(0, 10)}…{far.account.accountId.slice(-6)}
-                  </span>
+
+                <div className="ep-drawer-wrap">
                   <button
                     type="button"
-                    className={`ep-action-btn ${copiedKey === "far" ? "is-copied" : ""}`}
-                    onClick={() => copyValue("far", far.account.accountId, "Private NEAR account")}
+                    className="ep-drawer-btn"
+                    data-testid="inspector-export-recovery-btn"
+                    onClick={() => {
+                      if (!props.session) return;
+                      const blob = new Blob(
+                        [buildRecoveryKitJson(toAuthSession(props.session), props.walletIndex)],
+                        { type: "application/json" },
+                      );
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `unrlzd-blindfill-bnb-recovery-${far.account.accountId.slice(0, 8)}.json`;
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      toast.success("Recovery kit downloaded locally");
+                    }}
                   >
-                    {copiedKey === "far" ? <Check size={10} /> : <Copy size={10} />}
-                    <span>{copiedKey === "far" ? "Copied" : "Copy"}</span>
+                    <span>Export Sovereign Recovery Kit (.json)</span>
+                    <span className="muted-xs num">Offline backup</span>
                   </button>
                 </div>
+              </>
+            ) : (
+              <div className="ep-drawer-wrap">
+                <button
+                  type="button"
+                  className="ep-drawer-btn"
+                  data-testid="inspector-login-btn"
+                  onClick={props.onRequestLogin}
+                >
+                  <span>Sign in with a demo invite code to inspect derived keys</span>
+                  <span className="muted-xs num">Login</span>
+                </button>
               </div>
-
-              <div className="ep-key-row">
-                <div className="ep-key-left">
-                  <img src="/chains/bnb.svg" alt="" width={18} height={18} />
-                  <div>
-                    <div className="ep-key-name">BNB Chain Wallet #{bnbWallet.index + 1}</div>
-                    <div className="ep-key-path num">{bnbWallet.path}</div>
-                  </div>
-                </div>
-                <div className="ep-key-right">
-                  <span className="ep-key-addr num">
-                    {bnbWallet.address.slice(0, 10)}…{bnbWallet.address.slice(-6)}
-                  </span>
-                  <button
-                    type="button"
-                    className={`ep-action-btn ${copiedKey === "bnb-wallet" ? "is-copied" : ""}`}
-                    onClick={() => copyValue("bnb-wallet", bnbWallet.address, "BNB Chain address")}
-                  >
-                    {copiedKey === "bnb-wallet" ? <Check size={10} /> : <Copy size={10} />}
-                    <span>{copiedKey === "bnb-wallet" ? "Copied" : "Copy"}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="ep-drawer-wrap">
-              <button
-                type="button"
-                className="ep-drawer-btn"
-                data-testid="inspector-export-recovery-btn"
-                onClick={() => {
-                  const blob = new Blob(
-                    [buildRecoveryKitJson(toAuthSession(props.session), props.walletIndex)],
-                    { type: "application/json" },
-                  );
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `unrlzd-blindfill-bnb-recovery-${far.account.accountId.slice(0, 8)}.json`;
-                  a.click();
-                  setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  toast.success("Recovery kit downloaded locally");
-                }}
-              >
-                <span>Export Sovereign Recovery Kit (.json)</span>
-                <span className="muted-xs num">Offline backup</span>
-              </button>
-            </div>
+            )}
 
             <div className="ep-drawer-wrap">
               <button
@@ -512,7 +534,13 @@ export function ZeroCustodyInspector(props: {
               onClick={runSovereignExitScan}
             >
               <ShieldCheck size={16} strokeWidth={2.1} aria-hidden="true" />
-              <span>{scanning ? "Scanning BNB Chain wallets..." : "Scan Derived BNB Chain Wallets"}</span>
+              <span>
+                {!props.session
+                  ? "Login to Scan Derived BNB Chain Wallets"
+                  : scanning
+                    ? "Scanning BNB Chain wallets..."
+                    : "Scan Derived BNB Chain Wallets"}
+              </span>
             </button>
 
             {scanError && <div className="err-banner">{scanError}</div>}

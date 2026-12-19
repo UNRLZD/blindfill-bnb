@@ -304,6 +304,8 @@ export interface TradeTicketProps {
   readonly onSellGroup: (wallets: readonly PositionRecord[], pct?: number) => void;
   readonly onOpenShareGroup: (group: AggregatedTokenPosition | AggregatedClosedPosition) => void;
   readonly onInspectInPoc: () => void;
+  readonly isLoggedIn?: boolean;
+  readonly onRequestLogin?: () => void;
 }
 
 /** Reusable Buy / Sell execution form shared by Desktop right sidebar & Mobile Trade Sheet */
@@ -332,6 +334,8 @@ export function TradeOrderForm(
     | "onBuy"
     | "onSellGroup"
     | "onInspectInPoc"
+    | "isLoggedIn"
+    | "onRequestLogin"
   > & {
     readonly side?: "buy" | "sell";
     readonly onSideChange?: (side: "buy" | "sell") => void;
@@ -414,7 +418,9 @@ export function TradeOrderForm(
       }),
     [parsedUsd, props.maxSwapUsd, props.farUsdc, activeChain, props.execMode],
   );
+  const isLoggedIn = props.isLoggedIn ?? true;
   const buyInlineWarn = useMemo(() => {
+    if (!isLoggedIn) return null;
     if (props.usdInput.trim() !== "") {
       return buyValidation.ok ? null : buyValidation.reason;
     }
@@ -441,7 +447,7 @@ export function TradeOrderForm(
       }
     }
     return null;
-  }, [props.usdInput, props.farUsdc, props.execMode, props.maxSwapUsd, activeChain, buyLimits, buyValidation]);
+  }, [isLoggedIn, props.usdInput, props.farUsdc, props.execMode, props.maxSwapUsd, activeChain, buyLimits, buyValidation]);
 
   const hasEstReceive = Boolean(token && Number.isFinite(parsedUsd) && parsedUsd > 0 && token.priceUsd > 0);
   const estReceiveNum = hasEstReceive && token ? parsedUsd / token.priceUsd : 0;
@@ -500,7 +506,11 @@ export function TradeOrderForm(
               </button>
             </div>
             <span className="mvp-avail num">
-              {props.farUsdc !== null ? `$${props.farUsdc.toFixed(2)} available` : `${EMPTY_DASH} available`}
+              {!isLoggedIn
+                ? "Demo login required"
+                : props.farUsdc !== null
+                  ? `$${props.farUsdc.toFixed(2)} available`
+                  : `${EMPTY_DASH} available`}
             </span>
           </div>
 
@@ -596,16 +606,28 @@ export function TradeOrderForm(
             type="button"
             className="mvp-cta mvp-cta-buy"
             data-testid="ticket-buy-cta"
-            disabled={busy || !token || token.executable === false || !buyValidation.ok}
-            onClick={props.onBuy}
+            disabled={
+              !isLoggedIn
+                ? false
+                : busy || !token || token.executable === false || !buyValidation.ok
+            }
+            onClick={() => {
+              if (!isLoggedIn) {
+                props.onRequestLogin?.();
+                return;
+              }
+              props.onBuy();
+            }}
           >
-            {token?.executable === false
-              ? "Read-Only Token"
-              : props.running
-                ? `Buying ${token?.symbol ?? ""}...`
-                : props.execMode === "split"
-                  ? `Stealth Split ${token?.symbol ?? ""}`
-                  : `Buy ${token?.symbol ?? ""}`}
+            {!isLoggedIn
+              ? "Login to Trade"
+              : token?.executable === false
+                ? "Read-Only Token"
+                : props.running
+                  ? `Buying ${token?.symbol ?? ""}...`
+                  : props.execMode === "split"
+                    ? `Stealth Split ${token?.symbol ?? ""}`
+                    : `Buy ${token?.symbol ?? ""}`}
           </button>
         </>
       ) : (
@@ -1149,6 +1171,8 @@ export function TradeTicketPanel(props: TradeTicketProps) {
         onBuy={props.onBuy}
         onSellGroup={props.onSellGroup}
         onInspectInPoc={props.onInspectInPoc}
+        isLoggedIn={props.isLoggedIn}
+        onRequestLogin={props.onRequestLogin}
       />
 
       <PositionSummarySection

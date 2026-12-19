@@ -19,13 +19,14 @@ function explorerName(_chain: PositionRecord["chain"]): string {
 }
 
 export function TrackerComparison(props: {
-  readonly farAccountId: string;
+  readonly farAccountId: string | null;
   readonly positions: readonly PositionRecord[];
   readonly catalog: readonly CatalogToken[];
   readonly extraPrices?: Readonly<Record<string, number>>;
   readonly busy: boolean;
   readonly busyPositionId: string | null;
   readonly onSellGroup: (wallets: readonly PositionRecord[], pct?: number) => void | Promise<void>;
+  readonly onRequestLogin?: () => void;
 }) {
   const [copiedId, setCopiedId] = useState(false);
   const [activeSell, setActiveSell] = useState<{ key: string; pct: number } | null>(null);
@@ -59,6 +60,7 @@ export function TrackerComparison(props: {
   const openPnlPct = pricedSpentUsd > 0 ? (openPnlUsd / pricedSpentUsd) * 100 : 0;
 
   function copyAccount() {
+    if (!props.farAccountId) return;
     navigator.clipboard?.writeText(props.farAccountId).then(() => {
       setCopiedId(true);
       toast.success("Private account copied");
@@ -111,17 +113,30 @@ export function TrackerComparison(props: {
           <div className="ep-summary-cell">
             <div className="ep-field-label">Private Account</div>
             <div className="ep-acct-row">
-              <span className="ep-acct-id num">
-                {props.farAccountId.slice(0, 6)}…{props.farAccountId.slice(-5)}
-              </span>
-              <button
-                type="button"
-                className={`ep-action-btn ${copiedId ? "is-copied" : ""}`}
-                onClick={copyAccount}
-              >
-                {copiedId ? <Check size={10} /> : <Copy size={10} />}
-                <span>{copiedId ? "Copied" : "Copy"}</span>
-              </button>
+              {props.farAccountId ? (
+                <>
+                  <span className="ep-acct-id num">
+                    {props.farAccountId.slice(0, 6)}…{props.farAccountId.slice(-5)}
+                  </span>
+                  <button
+                    type="button"
+                    className={`ep-action-btn ${copiedId ? "is-copied" : ""}`}
+                    onClick={copyAccount}
+                  >
+                    {copiedId ? <Check size={10} /> : <Copy size={10} />}
+                    <span>{copiedId ? "Copied" : "Copy"}</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="ep-acct-id num">Signed out</span>
+                  {props.onRequestLogin && (
+                    <button type="button" className="ep-action-btn" onClick={props.onRequestLogin}>
+                      <span>Login</span>
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </div>

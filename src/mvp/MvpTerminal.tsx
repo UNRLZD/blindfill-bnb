@@ -152,6 +152,8 @@ export interface MvpTerminalProps {
   readonly onBuy: () => void;
   readonly onSellGroup: (wallets: readonly PositionRecord[], pct?: number) => void;
   readonly onInspectInPoc: () => void;
+  readonly isLoggedIn?: boolean;
+  readonly onRequestLogin?: () => void;
 }
 
 export function MvpTerminal(props: MvpTerminalProps) {
@@ -1612,6 +1614,8 @@ export function MvpTerminal(props: MvpTerminalProps) {
           onSellGroup={props.onSellGroup}
           onOpenShareGroup={openShareForGroup}
           onInspectInPoc={props.onInspectInPoc}
+          isLoggedIn={props.isLoggedIn}
+          onRequestLogin={props.onRequestLogin}
         />
       </div>
 
@@ -1727,6 +1731,8 @@ export function MvpTerminal(props: MvpTerminalProps) {
                   onBuy={props.onBuy}
                   onSellGroup={props.onSellGroup}
                   onInspectInPoc={props.onInspectInPoc}
+                  isLoggedIn={props.isLoggedIn}
+                  onRequestLogin={props.onRequestLogin}
                   side={mobileTradeSheet}
                   onSideChange={setMobileTradeSheet}
                 />

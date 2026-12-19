@@ -984,8 +984,8 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
   const trimmed = inviteCode.trim();
   if (!trimmed) throw new Error("Beta invite code is required");
   const candidateRoot = rootHex?.trim().toLowerCase() ?? "";
-  if (candidateRoot && !HEX_64_RE.test(candidateRoot)) {
-    throw new Error("Recovery root seed must be 64 hexadecimal characters (32 bytes)");
+  if (candidateRoot && !/^(?:[0-9a-f]{64}|[0-9a-f]{128})$/i.test(candidateRoot)) {
+    throw new Error("Recovery root seed must be 64 or 128 hexadecimal characters");
   }
   const resolvedRootHex = candidateRoot || generateLocalRootHex();
   const far = deriveFarAccount(hexToBytes(resolvedRootHex));

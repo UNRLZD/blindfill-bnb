@@ -250,11 +250,20 @@ async function fetchDexScreenerSeedBatch(): Promise<{ flap: EnrichedBnbToken[]; 
 }
 
 async function fetchFourMemeIcon(address: string): Promise<string | undefined> {
-  const j = await safeFetchJson<{ data?: { image?: string } }>(
-    `${FOURMEME_TOKEN_URL}${encodeURIComponent(address)}`,
-    2_500,
-  );
-  return cleanIconUrl(j?.data?.image);
+  try {
+    const r = await fetch(`${FOURMEME_TOKEN_URL}${encodeURIComponent(address)}`, {
+      headers: {
+        accept: "application/json",
+        "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+      },
+      signal: AbortSignal.timeout(4_500),
+    });
+    if (!r.ok) return undefined;
+    const j = (await r.json()) as { data?: { image?: string } };
+    return cleanIconUrl(j?.data?.image);
+  } catch {
+    return undefined;
+  }
 }
 
 async function enrichMissingFourMemeIcons(tokens: EnrichedBnbToken[]): Promise<EnrichedBnbToken[]> {
@@ -264,7 +273,7 @@ async function enrichMissingFourMemeIcons(tokens: EnrichedBnbToken[]): Promise<E
         !t.icon &&
         (t.venue === "Four.meme" || t.address.endsWith("4444") || t.address.endsWith("ffff")),
     )
-    .slice(0, 8);
+    .slice(0, 10);
   if (missingFm.length === 0) return tokens;
 
   const fmResults = await Promise.all(
@@ -335,7 +344,7 @@ export async function onRequest(context: { readonly request: Request }): Promise
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=3", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=4", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);

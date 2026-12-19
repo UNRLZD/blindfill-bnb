@@ -364,6 +364,56 @@ export function aggregateCandles(bars: readonly CandleBar[], bucketSec: number):
   return Array.from(buckets.values()).sort((a, b) => a.t - b.t);
 }
 
+const BROWSER_GECKO_TF_MAP: Readonly<Record<CandleTimeframe, { path: string; aggregate: number }>> = {
+  "1m": { path: "minute", aggregate: 1 },
+  "5m": { path: "minute", aggregate: 5 },
+  "15m": { path: "minute", aggregate: 15 },
+  "1H": { path: "hour", aggregate: 1 },
+  "4H": { path: "hour", aggregate: 4 },
+  "1D": { path: "day", aggregate: 1 },
+};
+
+async function fetchBrowserBscCandles(
+  address: string,
+  tf: CandleTimeframe,
+  signal?: AbortSignal,
+): Promise<CandleBar[]> {
+  if (!/^0x[0-9a-f]{40}$/i.test(address)) return [];
+  const spec = BROWSER_GECKO_TF_MAP[tf] ?? BROWSER_GECKO_TF_MAP["5m"];
+  try {
+    const poolsRes = await fetch(
+      `https://api.geckoterminal.com/api/v2/networks/bsc/tokens/${encodeURIComponent(address.toLowerCase())}/pools?page=1`,
+      { headers: { accept: "application/json" }, signal },
+    );
+    if (!poolsRes.ok) return [];
+    const poolsJson = (await poolsRes.json()) as { data?: Array<{ attributes?: { address?: string } }> };
+    const poolAddr = poolsJson?.data?.[0]?.attributes?.address;
+    if (!poolAddr || !/^0x[0-9a-f]{40}$/i.test(poolAddr)) return [];
+    const ohlcvRes = await fetch(
+      `https://api.geckoterminal.com/api/v2/networks/bsc/pools/${encodeURIComponent(poolAddr)}/ohlcv/${spec.path}?aggregate=${spec.aggregate}&limit=150`,
+      { headers: { accept: "application/json" }, signal },
+    );
+    if (!ohlcvRes.ok) return [];
+    const ohlcvJson = (await ohlcvRes.json()) as { data?: { attributes?: { ohlcv_list?: number[][] } } };
+    const list = ohlcvJson?.data?.attributes?.ohlcv_list ?? [];
+    const out: CandleBar[] = [];
+    for (const row of list) {
+      if (!Array.isArray(row) || row.length < 6) continue;
+      const [t, o, h, l, c, v] = row;
+      if (
+        typeof t === "number" && typeof o === "number" && typeof h === "number" &&
+        typeof l === "number" && typeof c === "number" && o > 0 && h > 0 && l > 0 && c > 0
+      ) {
+        out.push({ t, o, h, l, c, v: typeof v === "number" && v >= 0 ? v : 0 });
+      }
+    }
+    out.sort((a, b) => a.t - b.t);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchCandles(
   chain: ChainId,
   address: string,
@@ -381,16 +431,23 @@ export async function fetchCandles(
     if (tf === "15m") {
       const fallbackUrl = `${SOLVER_URL}/v1/candles?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}&tf=5m`;
       const fr = await fetch(fallbackUrl, { signal });
-      if (!fr.ok) return [];
-      const fj: unknown = await fr.json();
-      return aggregateCandles(normalizeCandles(fj), 900);
+      if (fr.ok) {
+        const fj: unknown = await fr.json();
+        const agg = aggregateCandles(normalizeCandles(fj), 900);
+        if (agg.length > 0) return agg;
+      }
     }
     if (tf === "4H" || tf === "1D") {
       const fallbackUrl = `${SOLVER_URL}/v1/candles?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}&tf=1H`;
       const fr = await fetch(fallbackUrl, { signal });
-      if (!fr.ok) return [];
-      const fj: unknown = await fr.json();
-      return aggregateCandles(normalizeCandles(fj), tf === "4H" ? 14_400 : 86_400);
+      if (fr.ok) {
+        const fj: unknown = await fr.json();
+        const agg = aggregateCandles(normalizeCandles(fj), tf === "4H" ? 14_400 : 86_400);
+        if (agg.length > 0) return agg;
+      }
+    }
+    if (chain === "bnb") {
+      return await fetchBrowserBscCandles(address, tf, signal);
     }
     return [];
   } catch {
@@ -652,6 +709,70 @@ export function normalizeTokenInsights(raw: unknown): TokenInsightsResponse | nu
   };
 }
 
+async function fetchBrowserBscInsights(
+  address: string,
+  signal?: AbortSignal,
+): Promise<TokenInsightsResponse | null> {
+  if (!/^0x[0-9a-f]{40}$/i.test(address)) return null;
+  try {
+    const r = await fetch(`https://api.dexscreener.com/tokens/v1/bsc/${encodeURIComponent(address)}`, {
+      headers: { accept: "application/json" },
+      signal,
+    });
+    if (!r.ok) return null;
+    const raw = (await r.json()) as unknown;
+    const pairs = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === "object" && Array.isArray((raw as { pairs?: unknown }).pairs)
+        ? (raw as { pairs: unknown[] }).pairs
+        : [];
+    const bscPairs = pairs.filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === "object" && (item as Record<string, unknown>).chainId === "bsc"),
+    );
+    if (bscPairs.length === 0) return null;
+    bscPairs.sort(
+      (a, b) =>
+        Number((b.liquidity as { usd?: number } | undefined)?.usd ?? 0) -
+        Number((a.liquidity as { usd?: number } | undefined)?.usd ?? 0),
+    );
+    const top = bscPairs[0]!;
+    const tx24 = (top.txns as { h24?: { buys?: number; sells?: number } } | undefined)?.h24;
+    const buys = toNonNegNumber(tx24?.buys);
+    const sells = toNonNegNumber(tx24?.sells);
+    const vol24 = toNonNegNumber((top.volume as { h24?: number } | undefined)?.h24);
+    const totalTx = buys + sells;
+    const buyVolUsd = totalTx > 0 ? (vol24 * buys) / totalTx : vol24 / 2;
+    const sellVolUsd = Math.max(0, vol24 - buyVolUsd);
+    const pc = top.priceChange as { m5?: number; h1?: number; h6?: number; h24?: number } | undefined;
+    const info = top.info as {
+      websites?: Array<{ url?: string }>;
+      socials?: Array<{ type?: string; url?: string }>;
+    } | undefined;
+    return {
+      changes: {
+        m5: toFiniteOrNull(pc?.m5),
+        h1: toFiniteOrNull(pc?.h1),
+        h4: toFiniteOrNull(pc?.h6),
+        h24: toFiniteOrNull(pc?.h24),
+      },
+      activity24h: { buys, sells, buyVolUsd, sellVolUsd, buyers: 0, sellers: 0 },
+      security: { passedCount: 0, watchCount: 0, checks: [] },
+      socials: {
+        website: cleanHref(info?.websites?.[0]?.url),
+        twitter: cleanHref(info?.socials?.find((s) => s.type === "twitter")?.url),
+        telegram: cleanHref(info?.socials?.find((s) => s.type === "telegram")?.url),
+        explorerUrl: `https://bscscan.com/token/${address}`,
+      },
+      recentTrades: [],
+      holders: null,
+      createdAtMs: toFiniteOrNull(top.pairCreatedAt),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchTokenInsights(
   chain: ChainId,
   address: string,
@@ -660,9 +781,15 @@ export async function fetchTokenInsights(
   try {
     const url = `${SOLVER_URL}/v1/token-insights?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}`;
     const r = await fetch(url, { signal });
-    if (!r.ok) return null;
-    const j: unknown = await r.json();
-    return normalizeTokenInsights(j);
+    if (r.ok) {
+      const j: unknown = await r.json();
+      const parsed = normalizeTokenInsights(j);
+      if (parsed) return parsed;
+    }
+    if (chain === "bnb") {
+      return await fetchBrowserBscInsights(address, signal);
+    }
+    return null;
   } catch {
     return null;
   }

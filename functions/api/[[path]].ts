@@ -452,17 +452,15 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     const addr = qs.get("address")?.trim() ?? "";
     if (chain === "bnb" && EVM_ADDR_RE.test(addr)) {
       const fallbackInsights = await fetchBscFallbackInsights(addr);
-      if (fallbackInsights) {
-        return new Response(JSON.stringify(fallbackInsights), {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": "public, max-age=20",
-            "x-content-type-options": "nosniff",
-            "content-security-policy": "default-src 'none'; sandbox",
-          },
-        });
-      }
+      return new Response(JSON.stringify(fallbackInsights ?? { insights: null }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": fallbackInsights ? "public, max-age=20" : "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
     }
   }
 

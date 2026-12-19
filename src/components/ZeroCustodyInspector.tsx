@@ -161,7 +161,7 @@ export function ZeroCustodyInspector(props: {
                 <img src="/logos/fourmeme.png" alt="Four.meme" width={15} height={15} className="venue-pill-ico" />
                 <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={15} height={15} className="venue-pill-ico" />
                 <img src="/logos/flap.png" alt="Flap" width={15} height={15} className="venue-pill-ico" />
-                <span className="ep-state-text num">Four.meme · PCS · Flap</span>
+                <span className="ep-state-text num">3 Venues</span>
               </div>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import { Check, Copy, Loader2, RefreshCw, X } from "lucide-react";
+import { Check, Copy, Download, Loader2, RefreshCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import {
   createBetaDepositQuote,
@@ -8,6 +8,7 @@ import {
 } from "../lib/api";
 import { BETA_DEPOSIT_ASSETS, BETA_WITHDRAW_ASSETS } from "../lib/constants";
 import { formatUsd, formatUserError, isValidEvmAddress, shortAddr } from "../lib/format";
+import { buildRecoveryKitJson } from "../lib/storage";
 import type { AuthSession, BetaRailQuote, BetaWithdrawResult } from "../lib/types";
 
 type DrawerTab = "deposit" | "withdraw";
@@ -224,6 +225,29 @@ export function DepositWithdrawDrawer(props: {
 
         {tab === "deposit" ? (
           <form onSubmit={(e) => void handleDepositQuote(e)} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="ticket-kv" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <span className="kv-k" style={{ fontSize: 11.5 }}>
+                Back up your root key before depositing real funds.
+              </span>
+              <button
+                type="button"
+                className="inline-action"
+                data-testid="drawer-export-recovery-btn"
+                onClick={() => {
+                  if (!props.session) return;
+                  const blob = new Blob([buildRecoveryKitJson(props.session)], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `unrlzd-blindfill-bnb-recovery-${props.session.farAccountId.slice(0, 8)}.json`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                <Download size={12} aria-hidden="true" />
+                Save Backup
+              </button>
+            </div>
             <div className="form-field">
               <label htmlFor="dep-asset-select" className="form-label">Origin asset</label>
               <select

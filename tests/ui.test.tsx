@@ -1,67 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import {
+  PINNED_TDX_COMPOSE_HASH,
+  PINNED_TDX_MRTD,
+  PINNED_TDX_RTMR3,
+  type CatalogToken,
+  type DemoAuthSession,
+} from "../src/api";
+import { AgentCliDock, buildAgentCliSnippet } from "../src/components/AgentCliDock";
+import { DemoGate } from "../src/components/DemoGate";
+import { MODE_DESCRIPTIONS, ModeSwitcher } from "../src/components/ModeSwitcher";
+import { TokenFeedRail } from "../src/components/TokenFeedRail";
+import { ZeroCustodyInspector } from "../src/components/ZeroCustodyInspector";
 
-vi.mock("../src/lib/constants", () => ({
-  SOLVER_API_BASE: "/api",
-  BSC_CHAIN_ID: 56,
-  FAR_USDC: "nep141:usdc.far",
-  BNB_NATIVE_ASSET: "nep141:bnb.omft.near",
-  BSC_USDC_ASSET: "nep141:bsc-usdc.omft.near",
-  FOURMEME_MANAGER_V2: "0x5c952063c7fc8610FFDB798152D69F0B9550762b",
-  FOURMEME_HELPER_3: "0xF251F83e40a78868FcfA3FA4599Dad6494E46034",
-  PCS_V2_ROUTER: "0x10ED43C718714eb63d5aA57B78B54704E256024E",
-  PCS_V3_SMART_ROUTER: "0x13f4EA83D0bd40E75C8222255bc855a974568Dd4",
-  BSC_MULTICALL3: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  PINNED_TDX_APP_ID: "61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
-  PINNED_TDX_MRTD: "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",
-  PINNED_TDX_COMPOSE_HASH: "032648fcc52a9d824dd3c5bc2caba885d11edc849be930522c6065c4171fdba8",
-  PINNED_TDX_RTMR3: "rtmr3-pin-placeholder",
-  PHALA_TRUST_CENTER_URL: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
-  BSC_PUBLIC_RPCS: ["https://bsc-rpc.publicnode.com"],
-  BSCSCAN_TX_PREFIX: "https://bscscan.com/tx/",
-  BSCSCAN_TOKEN_PREFIX: "https://bscscan.com/token/",
-  BSCSCAN_ADDR_PREFIX: "https://bscscan.com/address/",
-  BETA_DEPOSIT_ASSETS: [],
-  BETA_WITHDRAW_ASSETS: [],
-}));
-
-vi.mock("../src/lib/format", () => ({
-  isValidEvmAddress: (addr: string) => /^0x[0-9a-fA-F]{40}$/.test(addr),
-  shortAddr: (val: string, head = 6, tail = 4) => `${val.slice(0, head)}...${val.slice(-tail)}`,
-  formatUsd: (n: number | null | undefined, digits = 2) => (n == null ? "—" : `$${n.toFixed(digits)}`),
-  formatPriceUsd: (n: number | null | undefined) => (n == null ? "—" : `$${n.toFixed(4)}`),
-  formatCompactUsd: (n: number | null | undefined) => (n == null ? "—" : `$${Math.round(n)}`),
-  formatPct: (n: number | null | undefined) => (n == null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`),
-  formatTokenRaw: (raw: string) => raw,
-  formatBnbEquiv: (usd: number, bnbPriceUsd: number | null) =>
-    bnbPriceUsd ? `${(usd / bnbPriceUsd).toFixed(4)} BNB` : "—",
-  formatUserError: (err: unknown) => ({ message: err instanceof Error ? err.message : String(err) }),
-  relativeTime: () => "2s",
-}));
-
-vi.mock("../src/lib/api", () => ({
-  hexToBytes: (hex: string) => new Uint8Array(hex.length / 2),
-  bytesToHex: () => "",
-  generateLocalRootHex: () => "a".repeat(64),
-  logoProxyUrl: (url: string) => `/api/v1/logo-proxy?url=${encodeURIComponent(url)}`,
-  loginDemoInvite: vi.fn(),
-  loginBetaInvite: vi.fn(),
-  scanBnbWallets: vi.fn(),
-}));
-
-vi.mock("../src/lib/storage", () => ({
-  loadSavedBetaRootHex: () => null,
-  saveBetaRootHex: vi.fn(),
-  buildRecoveryKitJson: () => "{}",
-}));
-
-import { AccessGate } from "../src/components/AccessGate";
-import { PrivacyProofPanel } from "../src/components/PrivacyProofPanel";
-import { TokenStrip } from "../src/components/TokenStrip";
-import { TopBar } from "../src/components/TopBar";
-import type { BnbToken, EvaluatedAttestation } from "../src/lib/types";
-
-const SAMPLE_TOKENS: readonly BnbToken[] = [
+const SAMPLE_TOKENS: readonly CatalogToken[] = [
   {
     chain: "bnb",
     address: "0x1111111111111111111111111111111111111111",
@@ -71,7 +23,9 @@ const SAMPLE_TOKENS: readonly BnbToken[] = [
     venue: "Four.meme",
     verifiedPool: true,
     priceUsd: 0.0025,
-    liquidityUsd: 42000,
+    liquidityUsd: 42_000,
+    vol24hUsd: 88_000,
+    mcapUsd: 210_000,
     change24hPct: 14.5,
     bondingProgressPct: 68.4,
     executable: true,
@@ -79,141 +33,157 @@ const SAMPLE_TOKENS: readonly BnbToken[] = [
   {
     chain: "bnb",
     address: "0x2222222222222222222222222222222222222222",
-    symbol: "PASTE",
-    name: "Read Only Token",
+    symbol: "CAKE",
+    name: "PancakeSwap Token",
     decimals: 18,
     venue: "PancakeSwap",
-    verifiedPool: false,
-    priceUsd: 0.015,
-    liquidityUsd: 12000,
-    change24hPct: -4.2,
+    verifiedPool: true,
+    priceUsd: 2.15,
+    liquidityUsd: 5_400_000,
+    vol24hUsd: 1_200_000,
+    mcapUsd: 620_000_000,
+    change24hPct: -1.8,
+    icon: "https://example.com/cake.png",
     executable: false,
     isCustomLookup: true,
   },
 ];
 
-describe("UNRLZD BlindFill BNB UI", () => {
-  it("renders TopBar with official BNB logo, live ticker, TDX chip, and Sign In CTA", () => {
-    const html = renderToStaticMarkup(
-      <TopBar
-        view="trade"
-        onChangeView={() => {}}
-        bnbTicker={{ symbol: "BNB", priceUsd: 642.5, change24hPct: 2.34 }}
-        session={null}
-        farUsdc={null}
-        evaluatedAttestation={{
-          isLiveTdx: true,
-          verified: true,
-          check: { ok: true },
-          rawQuoteBytes: 5010,
-          verificationUrl: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
-          mrtdMatches: true,
-          composeMatches: true,
-          rtmr3Matches: true,
-          rtmr3Value: "rtmr3-pin-placeholder",
-        }}
-        onOpenAuth={() => {}}
-        onDisconnect={() => {}}
-        onOpenRailDrawer={() => {}}
-      />,
-    );
+const SAMPLE_SESSION: DemoAuthSession = {
+  authMode: "demo_code",
+  sessionToken: "demo-tok-1",
+  inviteId: "inv-bnb-1",
+  inviteCode: "BNB-JUDGE-01",
+  disposableRootHex: "11".repeat(32),
+  farAccountId: "a".repeat(64),
+  budgetCapUsd: 10,
+  maxSwapUsd: 2,
+  remainingUsd: 10,
+};
 
+describe("UNRLZD BlindFill BNB UI", () => {
+  it("renders DemoGate with BNB headline, Judge Demo | Private Beta toggle, and strictly BNB marks", () => {
+    const html = renderToStaticMarkup(<DemoGate onAuthenticated={() => {}} />);
+
+    expect(html).toContain("BlindFill BNB — Private Four.meme &amp; BSC Trading");
+    expect(html).toContain("Judge Demo");
+    expect(html).toContain("Private Beta");
     expect(html).toContain("/chains/bnb.svg");
-    expect(html).toContain("/brand/wordmark-white.svg");
-    expect(html).toContain("BlindFill BNB");
-    expect(html).toContain("$642.50");
-    expect(html).toContain("+2.34%");
-    expect(html).toContain("TDX Pins OK");
-    expect(html).toContain("Sign In");
+    expect(html).toContain("/logos/near-intents.jpg");
+    expect(html).toContain("Four.meme");
+    expect(html).toContain("PancakeSwap");
+    expect(html).toContain("https://confidential.unrealized.trade/blindfill-litepaper.pdf");
+    expect(html).toContain("https://github.com/UNRLZD/blindfill-bnb");
+    expect(html).not.toContain("/chains/sol");
+    expect(html).not.toContain("/chains/base");
+    expect(html).not.toContain("/chains/hood");
   });
 
-  it("renders TokenStrip with Four.meme curve progress, emoji symbol 🛡️, and read-only tag", () => {
+  it("renders ModeSwitcher with BNB MVP and POC descriptors", () => {
+    const html = renderToStaticMarkup(<ModeSwitcher mode="mvp" onChange={() => {}} />);
+
+    expect(html).toContain("MVP");
+    expect(html).toContain("POC");
+    expect(MODE_DESCRIPTIONS.mvp.body).toContain("BNB Chain");
+    expect(MODE_DESCRIPTIONS.mvp.body).toContain("Four.meme");
+    expect(MODE_DESCRIPTIONS.poc.body).toContain("BSC trackers");
+    expect(MODE_DESCRIPTIONS.poc.body).toContain("Intel TDX");
+  });
+
+  it("renders AgentCliDock and builds strictly BNB CLI & AI Agent snippets", () => {
     const html = renderToStaticMarkup(
-      <TokenStrip
-        tokens={SAMPLE_TOKENS}
-        selectedAddress={SAMPLE_TOKENS[0]!.address}
-        loading={false}
+      <AgentCliDock inviteCode="BNB-JUDGE-01" disposableRootHex={"11".repeat(32)} />,
+    );
+    expect(html).toContain("AI / CLI");
+
+    const cliVerify = buildAgentCliSnippet({
+      target: "cli",
+      scope: "verify",
+      inviteCode: "BNB-JUDGE-01",
+    });
+    expect(cliVerify).toContain("@unrlzd/blindfill@0.2.0");
+    expect(cliVerify).toContain("--chain=bnb");
+    expect(cliVerify).toContain("--dry --json");
+
+    const agentTrade = buildAgentCliSnippet({
+      target: "agent",
+      scope: "trade",
+      inviteCode: "BNB-JUDGE-01",
+      disposableRootHex: "11".repeat(32),
+    });
+    expect(agentTrade).toContain("--chain=bnb");
+    expect(agentTrade).toContain("BscScan");
+
+    // Self-funded Private Beta root key must NEVER be embedded into AI/CLI snippets
+    const betaTrade = buildAgentCliSnippet({
+      target: "cli",
+      scope: "trade",
+      inviteCode: "BETA-01",
+      disposableRootHex: "99".repeat(32),
+      isBetaSession: true,
+    });
+    expect(betaTrade).toContain("YOUR_BETA_ROOT_HEX");
+    expect(betaTrade).not.toContain("99".repeat(32));
+  });
+
+  it("renders TokenFeedRail with 3 BNB venue tabs, Four.meme curve progress, emoji 🛡️, logo proxy, and Read-only tag", () => {
+    const html = renderToStaticMarkup(
+      <TokenFeedRail
+        catalog={SAMPLE_TOKENS}
+        selectedKey={`bnb:${SAMPLE_TOKENS[0]!.address}`}
+        tickFlash={{}}
+        lastUpdatedSec={2}
         onSelectToken={() => {}}
-        onLookupAddress={async () => ({ ok: false })}
       />,
     );
 
+    expect(html).toContain("All");
     expect(html).toContain("Four.meme");
     expect(html).toContain("PancakeSwap");
     expect(html).toContain("🛡️");
-    expect(html).toContain("68.4%");
     expect(html).toContain("is-emoji");
+    expect(html).toContain("68.4% curve");
     expect(html).toContain("Read-only");
-    expect(html).toContain("Off solver allowlist");
+    expect(html).toContain("/api/v1/logo-proxy?url=https%3A%2F%2Fexample.com%2Fcake.png");
+    expect(html).not.toContain("/chains/sol");
   });
 
-  it("renders PrivacyProofPanel with side-by-side labels, Phala Trust Center link, and TDX pins", () => {
-    const evaluated: EvaluatedAttestation = {
-      isLiveTdx: true,
-      verified: true,
-      check: { ok: true },
-      rawQuoteBytes: 5010,
-      verificationUrl: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
-      mrtdMatches: true,
-      composeMatches: true,
-      rtmr3Matches: true,
-      rtmr3Value: "rtmr3-pin-placeholder",
-    };
-
+  it("renders ZeroCustodyInspector strictly for BNB Chain with Proxy/Direct RPC toggle and pinned TDX fields", () => {
     const html = renderToStaticMarkup(
-      <PrivacyProofPanel
-        session={null}
-        health={null}
+      <ZeroCustodyInspector
+        session={SAMPLE_SESSION}
+        lastSignedPayload={null}
+        walletIndex={1}
         attestation={{
           mode: "phase2-intel-tdx",
           teeVerified: true,
           appId: "61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
-          measurementSha384: "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",
-          composeHash: "032648fcc52a9d824dd3c5bc2caba885d11edc849be930522c6065c4171fdba8",
-          rtmrs: { rtmr3: "rtmr3-pin-placeholder" },
+          measurementSha384: PINNED_TDX_MRTD,
+          composeHash: PINNED_TDX_COMPOSE_HASH,
+          rtmrs: { rtmr3: PINNED_TDX_RTMR3 },
           reportDataHex: "00".repeat(64),
           tlsPubkeySha256: "11".repeat(32),
           verificationUrl: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
           solverFarId: "solver_far",
-          chainAddresses: { near: "", solana: "", base: "", robinhood: "", bnb: "" },
-          disclosure: "Live enclave",
+          chainAddresses: { near: "", solana: "", base: "", robinhood: "", bnb: "0x3333333333333333333333333333333333333333" },
+          rawQuoteHex: "aa".repeat(5010),
+          disclosure: "Live Intel TDX enclave",
         }}
-        evaluated={evaluated}
-        positions={[]}
-        walletIndex={0}
-        lastSignedPayload={null}
-        useDirectRpc={false}
-        onToggleDirectRpc={() => {}}
-        onRefreshAttestation={() => {}}
       />,
     );
 
-    expect(html).toContain("What Public BSC Sees");
-    expect(html).toContain("What Stays Confidential");
-    expect(html).toContain("Verify on Phala Trust Center");
+    expect(html).toContain("BNB Chain Wallet #1");
+    expect(html).toContain("Export Sovereign Recovery Kit (.json)");
+    expect(html).toContain("Proxy RPC");
+    expect(html).toContain("Direct BSC RPC");
+    expect(html).toContain("RTMR3");
+    expect(html).toContain("5,010 bytes");
     expect(html).toContain("https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
     expect(html).toContain("61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
-    expect(html).toContain("2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70");
-    expect(html).toContain("032648fcc52a9d824dd3c5bc2caba885d11edc849be930522c6065c4171fdba8");
-    expect(html).toContain("5,010 bytes");
-    expect(html).toContain("Download Recovery Kit");
-    expect(html).toContain("disabled");
-  });
-
-  it("renders AccessGate with Judge Demo, Private Beta, and Continue Read-Only", () => {
-    const html = renderToStaticMarkup(
-      <AccessGate
-        open={true}
-        settlementHealth={null}
-        onClose={() => {}}
-        onAuthenticated={() => {}}
-      />,
-    );
-
-    expect(html).toContain("Judge Demo");
-    expect(html).toContain("Private Beta");
-    expect(html).toContain("Continue Read-Only");
-    expect(html).toContain("$10");
-    expect(html).toContain("$2");
+    expect(html).toContain("/chains/bnb.svg");
+    expect(html).not.toContain("/chains/sol");
+    expect(html).not.toContain("/chains/base");
+    expect(html).not.toContain("/chains/hood");
+    expect(html).not.toContain("4 Chains");
   });
 });

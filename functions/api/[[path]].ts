@@ -4,6 +4,7 @@ const MAX_POST_BODY_BYTES = 262_144;
 const ALLOWED_GET_PATHS: ReadonlySet<string> = new Set([
   "/healthz",
   "/v1/attestation",
+  "/v1/rebalance-quotes",
   "/v1/tokens",
   "/v1/candles",
   "/v1/tickers",

@@ -21,9 +21,48 @@ const SEL_ERC20_APPROVE = "0x095ea7b3";
 const SEL_FOURMEME_SELL = "0x3e11741f";
 const SEL_PCS_V2_SWAP_EXACT_TOKENS = "0x791ac947";
 const SEL_PCS_V3_MULTICALL = "0xac9650d8";
+const SEL_PCS_V3_EXACT_INPUT_SINGLE = "0x04e45aaf";
+const SEL_PCS_V3_UNWRAP_WETH9 = "0x49404b7c";
+const PCS_ROUTER_ADDRESS_THIS_LOWER = "0x0000000000000000000000000000000000000002";
 const FOURMEME_TM2_LOWER = "0x5c952063c7fc8610ffdb798152d69f0b9550762b";
 const PCS_V2_LOWER = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
 const PCS_V3_LOWER = "0x13f4ea83d0bd40e75c8222255bc855a974568dd4";
+
+function decodeMulticallBytesArray(dataHex: string): string[] | null {
+  if (!dataHex.startsWith(SEL_PCS_V3_MULTICALL)) return null;
+  const body = dataHex.slice(10);
+  if (body.length < 128 || body.length % 2 !== 0) return null;
+  const readWord = (byteOffset: number): bigint | null => {
+    const start = byteOffset * 2;
+    if (start < 0 || start + 64 > body.length) return null;
+    try {
+      return BigInt(`0x${body.slice(start, start + 64)}`);
+    } catch {
+      return null;
+    }
+  };
+  const arrOffset = readWord(0);
+  if (arrOffset === null || arrOffset > 1024n) return null;
+  const arrBase = Number(arrOffset);
+  const countBig = readWord(arrBase);
+  if (countBig === null || countBig < 1n || countBig > 4n) return null;
+  const count = Number(countBig);
+  const elemBase = arrBase + 32;
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const relOffset = readWord(elemBase + i * 32);
+    if (relOffset === null || relOffset > 8192n) return null;
+    const itemPos = elemBase + Number(relOffset);
+    const byteLenBig = readWord(itemPos);
+    if (byteLenBig === null || byteLenBig > 4096n) return null;
+    const byteLen = Number(byteLenBig);
+    const dataStart = (itemPos + 32) * 2;
+    const dataEnd = dataStart + byteLen * 2;
+    if (dataEnd > body.length) return null;
+    out.push(`0x${body.slice(dataStart, dataEnd)}`);
+  }
+  return out;
+}
 
 function wordToAddress(dataHex: string, wordIndex: number): string | null {
   const start = 10 + wordIndex * 64;
@@ -449,8 +488,41 @@ export function validateBnbSellSteps(params: {
       continue;
     }
 
-    if (targetLower === PCS_V3_LOWER && selector !== SEL_PCS_V3_MULTICALL) {
-      return { ok: false, reason: `Refusing unexpected PancakeSwap V3 selector ${selector}` };
+    if (targetLower === PCS_V3_LOWER) {
+      if (selector !== SEL_PCS_V3_MULTICALL) {
+        return { ok: false, reason: `Refusing unexpected PancakeSwap V3 selector ${selector}` };
+      }
+      const calls = decodeMulticallBytesArray(dataLower);
+      if (!calls || calls.length !== 2) {
+        return { ok: false, reason: "Refusing PancakeSwap V3 multicall with unexpected subcall structure" };
+      }
+      const [swapCall, unwrapCall] = calls;
+      if (!swapCall || !unwrapCall) {
+        return { ok: false, reason: "Refusing malformed PancakeSwap V3 multicall" };
+      }
+      if (swapCall.slice(0, 10) !== SEL_PCS_V3_EXACT_INPUT_SINGLE) {
+        return { ok: false, reason: `Refusing PancakeSwap V3 subcall 0 selector ${swapCall.slice(0, 10)}` };
+      }
+      const v3TokenIn = wordToAddress(swapCall, 0);
+      const v3SwapRecipient = wordToAddress(swapCall, 3);
+      const v3AmountIn = wordToBigInt(swapCall, 4);
+      if (v3TokenIn !== tokenLower) {
+        return { ok: false, reason: `Refusing PancakeSwap V3 exactInputSingle tokenIn ${v3TokenIn ?? "invalid"}` };
+      }
+      if (v3SwapRecipient !== PCS_ROUTER_ADDRESS_THIS_LOWER && v3SwapRecipient !== receivedSolver) {
+        return { ok: false, reason: `Refusing PancakeSwap V3 exactInputSingle recipient ${v3SwapRecipient ?? "invalid"}` };
+      }
+      if (v3AmountIn === null || (params.maxApproveRaw !== undefined && v3AmountIn > params.maxApproveRaw)) {
+        return { ok: false, reason: "Refusing PancakeSwap V3 swap exceeding requested sell amount" };
+      }
+      if (unwrapCall.slice(0, 10) !== SEL_PCS_V3_UNWRAP_WETH9) {
+        return { ok: false, reason: `Refusing PancakeSwap V3 subcall 1 selector ${unwrapCall.slice(0, 10)}` };
+      }
+      const unwrapRecipient = wordToAddress(unwrapCall, 1);
+      if (unwrapRecipient !== receivedSolver) {
+        return { ok: false, reason: `Refusing PancakeSwap V3 unwrapWETH9 recipient ${unwrapRecipient ?? "invalid"} != solver` };
+      }
+      continue;
     }
   }
 

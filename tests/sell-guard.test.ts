@@ -26,6 +26,27 @@ function encodeFourMemeSell(token: string, amount: bigint, minFunds: bigint): st
 function encodePcsV2Sell(amountIn: bigint, amountOutMin: bigint, to: string): string {
   return `0x791ac947${wordUint(amountIn)}${wordUint(amountOutMin)}${wordUint(160n)}${wordAddr(to)}${wordUint(9999999999n)}`;
 }
+function padBytes(hexBody: string): string {
+  const rem = hexBody.length % 64;
+  return rem === 0 ? hexBody : hexBody + "0".repeat(64 - rem);
+}
+function encodePcsV3Multicall(tokenIn: string, amountIn: bigint, unwrapRecipient: string): string {
+  const wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c";
+  const routerThis = "0x0000000000000000000000000000000000000002";
+  const swapCall =
+    `04e45aaf${wordAddr(tokenIn)}${wordAddr(wbnb)}${wordUint(2500n)}${wordAddr(routerThis)}${wordUint(amountIn)}${wordUint(1n)}${wordUint(0n)}`;
+  const unwrapCall = `49404b7c${wordUint(1n)}${wordAddr(unwrapRecipient)}`;
+  const swapBytesLen = BigInt(swapCall.length / 2);
+  const unwrapBytesLen = BigInt(unwrapCall.length / 2);
+  const swapPadded = padBytes(swapCall);
+  const unwrapPadded = padBytes(unwrapCall);
+  const offset0 = 64n; // 2 * 32 bytes for element offsets
+  const offset1 = offset0 + 32n + BigInt(swapPadded.length / 2);
+  return (
+    `0xac9650d8${wordUint(32n)}${wordUint(2n)}${wordUint(offset0)}${wordUint(offset1)}` +
+    `${wordUint(swapBytesLen)}${swapPadded}${wordUint(unwrapBytesLen)}${unwrapPadded}`
+  );
+}
 
 describe("validateBnbSellSteps non-custodial sell guard", () => {
   it("accepts valid Four.meme TM2 approve + sellToken + dust sweep steps", () => {
@@ -66,9 +87,47 @@ describe("validateBnbSellSteps non-custodial sell guard", () => {
         tokenAddress: CAKE_CONTRACT,
         expectedSolverChainAddress: SOLVER_ADDR,
         receivedSolverChainAddress: SOLVER_ADDR,
-        steps: [{ stepId: "swap", to: PCS_V3_SMART_ROUTER, value: "0", data: "0xac9650d8" }],
+        maxApproveRaw: 500n,
+        steps: [
+          {
+            stepId: "swap",
+            to: PCS_V3_SMART_ROUTER,
+            value: "0",
+            data: encodePcsV3Multicall(CAKE_CONTRACT, 500n, SOLVER_ADDR),
+          },
+        ],
       }),
     ).toEqual({ ok: true });
+
+    // Rejects PancakeSwap V3 multicall when unwrapWETH9 recipient is spoofed to attacker
+    expect(
+      validateBnbSellSteps({
+        chainId: 56,
+        tokenAddress: CAKE_CONTRACT,
+        expectedSolverChainAddress: SOLVER_ADDR,
+        receivedSolverChainAddress: SOLVER_ADDR,
+        maxApproveRaw: 500n,
+        steps: [
+          {
+            stepId: "swap",
+            to: PCS_V3_SMART_ROUTER,
+            value: "0",
+            data: encodePcsV3Multicall(CAKE_CONTRACT, 500n, EVIL_ADDR),
+          },
+        ],
+      }).ok,
+    ).toBe(false);
+
+    // Rejects bare/truncated PancakeSwap V3 multicall selector with no decoded inner calls
+    expect(
+      validateBnbSellSteps({
+        chainId: 56,
+        tokenAddress: CAKE_CONTRACT,
+        expectedSolverChainAddress: SOLVER_ADDR,
+        receivedSolverChainAddress: SOLVER_ADDR,
+        steps: [{ stepId: "swap", to: PCS_V3_SMART_ROUTER, value: "0", data: "0xac9650d8" }],
+      }).ok,
+    ).toBe(false);
 
     expect(
       validateBnbSellSteps({

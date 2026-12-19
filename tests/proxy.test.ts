@@ -4,6 +4,7 @@ import { isAllowedProxyRequest, onRequest } from "../functions/api/[[path]]";
 const ALLOWED_GET = [
   "/healthz",
   "/v1/attestation",
+  "/v1/rebalance-quotes",
   "/v1/tokens",
   "/v1/candles",
   "/v1/tickers",
@@ -42,7 +43,7 @@ const BLOCKED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/v1/rpc-proxy/base"],
   ["POST", "/v1/rpc-proxy/robinhood"],
   ["GET", "/v1/rpc-proxy/bnb"],
-  ["GET", "/v1/rebalance-quotes"],
+  ["POST", "/v1/rebalance-quotes"],
   ["DELETE", "/v1/tokens"],
   ["PUT", "/v1/quote"],
   ["OPTIONS", "/v1/tokens"],

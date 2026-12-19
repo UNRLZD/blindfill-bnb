@@ -1055,6 +1055,45 @@ function mergeCatalogTokens(base: readonly CatalogToken[], extra: readonly Catal
   return Array.from(byAddr.values()).slice(0, 36);
 }
 
+async function enrichMissingFourMemeIconsBrowser(tokens: readonly CatalogToken[]): Promise<CatalogToken[]> {
+  const missing = tokens
+    .filter(
+      (t) =>
+        !t.icon &&
+        (t.venue === "Four.meme" ||
+          t.address.toLowerCase().endsWith("4444") ||
+          t.address.toLowerCase().endsWith("ffff")),
+    )
+    .slice(0, 10);
+  if (missing.length === 0) return [...tokens];
+
+  const results = await Promise.all(
+    missing.map(async (t) => {
+      try {
+        const r = await fetch(
+          `https://four.meme/meme-api/v1/private/token/get/v2?address=${encodeURIComponent(t.address)}`,
+          { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4_000) },
+        );
+        if (!r.ok) return { addr: t.address.toLowerCase(), icon: undefined };
+        const j = (await r.json()) as { data?: { image?: string } };
+        const img = j?.data?.image?.trim();
+        return {
+          addr: t.address.toLowerCase(),
+          icon: img && img.startsWith("https://") && !img.includes("missing.png") ? img : undefined,
+        };
+      } catch {
+        return { addr: t.address.toLowerCase(), icon: undefined };
+      }
+    }),
+  );
+  const iconByAddr = new Map<string, string>();
+  for (const r of results) {
+    if (r.icon) iconByAddr.set(r.addr, r.icon);
+  }
+  if (iconByAddr.size === 0) return [...tokens];
+  return tokens.map((t) => (t.icon ? t : { ...t, icon: iconByAddr.get(t.address.toLowerCase()) }));
+}
+
 export async function fetchCatalog(): Promise<CatalogToken[]> {
   let rows: CatalogToken[] = [];
   try {
@@ -1080,10 +1119,10 @@ export async function fetchCatalog(): Promise<CatalogToken[]> {
   if (rows.length < 22 || !hasFlap) {
     const browserSeeds = await fetchBrowserSeedTokens();
     if (browserSeeds.length > 0) {
-      return mergeCatalogTokens(rows, browserSeeds);
+      rows = mergeCatalogTokens(rows, browserSeeds);
     }
   }
-  return rows;
+  return enrichMissingFourMemeIconsBrowser(rows);
 }
 
 const DEXSCREENER_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens";

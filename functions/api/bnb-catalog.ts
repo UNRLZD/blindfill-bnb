@@ -6,7 +6,7 @@ const GECKO_BSC_TRENDING_URL =
 const GECKO_BSC_VOLUME_URL =
   "https://api.geckoterminal.com/api/v2/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=1";
 const FLAP_BOARD_URL = "https://flap.sh/bnb/board";
-const DEXSCREENER_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens";
+const DEXSCREENER_BSC_TOKENS_URL = "https://api.dexscreener.com/tokens/v1/bsc";
 const FOURMEME_TOKEN_URL = "https://four.meme/meme-api/v1/private/token/get/v2?address=";
 
 const EXCLUDED_SYMBOLS = new Set(["WBNB", "BNB", "USDT", "USDC", "BUSD", "USD1", "FDUSD", "WETH", "ETH", "BTCB"]);
@@ -223,14 +223,15 @@ async function fetchDexScreenerBatch(
   maxItems: number,
 ): Promise<EnrichedBnbToken[]> {
   if (addresses.length === 0) return [];
-  const ds = await safeFetchJson<{ pairs?: ReadonlyArray<DexScreenerPair> }>(
-    `${DEXSCREENER_TOKENS_URL}/${addresses.slice(0, 30).join(",")}`,
+  const ds = await safeFetchJson<ReadonlyArray<DexScreenerPair> | { pairs?: ReadonlyArray<DexScreenerPair> }>(
+    `${DEXSCREENER_BSC_TOKENS_URL}/${addresses.slice(0, 30).join(",")}`,
     4_500,
   );
-  if (!ds?.pairs) return [];
+  const pairs = Array.isArray(ds) ? ds : (ds?.pairs ?? []);
+  if (pairs.length === 0) return [];
 
   const best = new Map<string, DexScreenerPair>();
-  for (const p of ds.pairs) {
+  for (const p of pairs) {
     if (p.chainId !== "bsc") continue;
     if ((p.dexId ?? "").toLowerCase() !== "pancakeswap") continue;
     const addr = p.baseToken?.address?.trim().toLowerCase();
@@ -306,11 +307,12 @@ async function enrichMissingIcons(tokens: EnrichedBnbToken[]): Promise<EnrichedB
 
   // 1. Batch DexScreener icon lookup for all missing tokens (1 HTTP call)
   const addrs = missing.map((t) => t.address).slice(0, 30);
-  const ds = await safeFetchJson<{ pairs?: ReadonlyArray<DexScreenerPair> }>(
-    `${DEXSCREENER_TOKENS_URL}/${addrs.join(",")}`,
+  const ds = await safeFetchJson<ReadonlyArray<DexScreenerPair> | { pairs?: ReadonlyArray<DexScreenerPair> }>(
+    `${DEXSCREENER_BSC_TOKENS_URL}/${addrs.join(",")}`,
     3_500,
   );
-  for (const p of ds?.pairs ?? []) {
+  const dsPairs = Array.isArray(ds) ? ds : (ds?.pairs ?? []);
+  for (const p of dsPairs) {
     if (p.chainId !== "bsc") continue;
     const addr = p.baseToken?.address?.trim().toLowerCase();
     const img = cleanIconUrl(p.info?.imageUrl);
@@ -402,7 +404,7 @@ export async function onRequest(context: { readonly request: Request }): Promise
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=2", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);

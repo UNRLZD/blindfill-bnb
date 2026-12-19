@@ -14,6 +14,33 @@ const EVM_ADDR_RE = /^0x[0-9a-f]{40}$/i;
 const FLAP_VANITY_RE = /0x[0-9a-fA-F]{36}(?:7777|8888)/g;
 const MAX_CATALOG_TOKENS = 36;
 
+// Verified graduated Flap.sh BSC tokens used as fallback if flap.sh/bnb/board times out at edge
+const VERIFIED_FLAP_FALLBACK_ADDRS: readonly string[] = [
+  "0x5384d176485abf7bfa98c97092771c6db24e7777",
+  "0x83f0653b69069db15dff55cf2598b08021487777",
+  "0xc1712b695b8db171207735beea4f9896f03a7777",
+  "0xc233b25a67bbe5978ef7de5a5c74129f78ce7777",
+  "0x72eff1574f9042adaea5a9832a182735fcd97777",
+  "0xdc3da7e643bd61b662875858dbb5c0f7a01f7777",
+  "0xd7ccd29b6fd1464edb425f24b01115556e737777",
+  "0x435d3b5ae24181a5a0423c7c22ccdb0e66967777",
+  "0x1143b5f1519658091c77284bf22e32e2503d7777",
+  "0xa17df9706f3be0ae1bd3c90003f279d124577777",
+];
+
+// Verified liquid BSC PancakeSwap memecoins (live prices/icons fetched in 1 DexScreener batch call)
+const VERIFIED_PCS_MEME_ADDRS: readonly string[] = [
+  "0xfb5b838b6cfeedc2873ab27866079ac55363d37e", // FLOKI
+  "0xc748673057861a797275cd8a068abb95a902e8de", // BabyDoge
+  "0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413", // Cheems
+  "0x5c85d6c6825ab4032337f11ee92a72df936b46f6", // mubarak
+  "0xcaae2a2f939f51d97cdfa9a86e79e3f085b799f3", // TUT
+  "0xd5eaaac47bd1993d661bc087e15dfb079a7f3c19", // KOMA
+  "0x997a58129890bbda032231a52ed1ddc845fc18e1", // SIREN
+  "0x86bb94ddd16efc8bc58e6b056e8df71d9e666429", // TST
+  "0x5b73a93b4e5e4f1fd27d8b3f8c97d69908b5e284", // FORM
+];
+
 export interface EnrichedBnbToken {
   readonly chain: "bnb";
   readonly address: string;
@@ -189,68 +216,78 @@ function parseGeckoPools(j: GeckoPoolResponse | null, defaultVenue: string, requ
   return out;
 }
 
+async function fetchDexScreenerBatch(
+  addresses: readonly string[],
+  venue: string,
+  minLiqUsd: number,
+  maxItems: number,
+): Promise<EnrichedBnbToken[]> {
+  if (addresses.length === 0) return [];
+  const ds = await safeFetchJson<{ pairs?: ReadonlyArray<DexScreenerPair> }>(
+    `${DEXSCREENER_TOKENS_URL}/${addresses.slice(0, 30).join(",")}`,
+    4_500,
+  );
+  if (!ds?.pairs) return [];
+
+  const best = new Map<string, DexScreenerPair>();
+  for (const p of ds.pairs) {
+    if (p.chainId !== "bsc") continue;
+    if ((p.dexId ?? "").toLowerCase() !== "pancakeswap") continue;
+    const addr = p.baseToken?.address?.trim().toLowerCase();
+    if (!addr || !EVM_ADDR_RE.test(addr)) continue;
+    const liq = num(p.liquidity?.usd);
+    if (liq < minLiqUsd) continue;
+    const prev = best.get(addr);
+    if (!prev || liq > num(prev.liquidity?.usd)) {
+      best.set(addr, p);
+    }
+  }
+
+  const out: EnrichedBnbToken[] = [];
+  for (const [addr, p] of best) {
+    const sym = p.baseToken?.symbol?.trim() || "TOKEN";
+    if (EXCLUDED_SYMBOLS.has(sym.toUpperCase())) continue;
+    const priceUsd = num(p.priceUsd);
+    if (priceUsd <= 0) continue;
+    out.push({
+      chain: "bnb",
+      address: addr,
+      symbol: sym,
+      name: p.baseToken?.name?.trim() || sym,
+      decimals: 18,
+      priceUsd,
+      liquidityUsd: num(p.liquidity?.usd),
+      vol24hUsd: num(p.volume?.h24),
+      mcapUsd: num(p.marketCap ?? p.fdv),
+      change5mPct: num(p.priceChange?.m5),
+      change24hPct: num(p.priceChange?.h24),
+      icon: cleanIconUrl(p.info?.imageUrl),
+      venue,
+      verifiedPool: false,
+      executable: true,
+    });
+  }
+  out.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
+  return out.slice(0, maxItems);
+}
+
 async function fetchFlapGraduatedTokens(): Promise<EnrichedBnbToken[]> {
+  let scrapedAddrs: string[] = [];
   try {
     const r = await fetch(FLAP_BOARD_URL, {
       headers: { "user-agent": "BlindFillBNB/1.0" },
-      signal: AbortSignal.timeout(4_500),
+      signal: AbortSignal.timeout(3_500),
     });
-    if (!r.ok) return [];
-    const html = await r.text();
-    const rawAddrs = html.match(FLAP_VANITY_RE) ?? [];
-    const uniqueAddrs = [...new Set(rawAddrs.map((a) => a.toLowerCase()))].slice(0, 24);
-    if (uniqueAddrs.length === 0) return [];
-
-    const ds = await safeFetchJson<{ pairs?: ReadonlyArray<DexScreenerPair> }>(
-      `${DEXSCREENER_TOKENS_URL}/${uniqueAddrs.join(",")}`,
-      4_500,
-    );
-    if (!ds?.pairs) return [];
-
-    const best = new Map<string, DexScreenerPair>();
-    for (const p of ds.pairs) {
-      if (p.chainId !== "bsc") continue;
-      // Only include Flap-launched tokens graduated to PancakeSwap (directly executable by solver today)
-      if ((p.dexId ?? "").toLowerCase() !== "pancakeswap") continue;
-      const addr = p.baseToken?.address?.trim().toLowerCase();
-      if (!addr || !EVM_ADDR_RE.test(addr)) continue;
-      const liq = num(p.liquidity?.usd);
-      if (liq < 5_000) continue;
-      const prev = best.get(addr);
-      if (!prev || liq > num(prev.liquidity?.usd)) {
-        best.set(addr, p);
-      }
+    if (r.ok) {
+      const html = await r.text();
+      const rawAddrs = html.match(FLAP_VANITY_RE) ?? [];
+      scrapedAddrs = [...new Set(rawAddrs.map((a) => a.toLowerCase()))].slice(0, 20);
     }
-
-    const out: EnrichedBnbToken[] = [];
-    for (const [addr, p] of best) {
-      const sym = p.baseToken?.symbol?.trim() || "FLAP";
-      if (EXCLUDED_SYMBOLS.has(sym.toUpperCase())) continue;
-      const priceUsd = num(p.priceUsd);
-      if (priceUsd <= 0) continue;
-      out.push({
-        chain: "bnb",
-        address: addr,
-        symbol: sym,
-        name: p.baseToken?.name?.trim() || sym,
-        decimals: 18,
-        priceUsd,
-        liquidityUsd: num(p.liquidity?.usd),
-        vol24hUsd: num(p.volume?.h24),
-        mcapUsd: num(p.marketCap ?? p.fdv),
-        change5mPct: num(p.priceChange?.m5),
-        change24hPct: num(p.priceChange?.h24),
-        icon: cleanIconUrl(p.info?.imageUrl),
-        venue: "Flap",
-        verifiedPool: true,
-        executable: true,
-      });
-    }
-    out.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
-    return out.slice(0, 10);
   } catch {
-    return [];
+    // Fall back to verified Flap graduated tokens below
   }
+  const mergedAddrs = [...new Set([...scrapedAddrs, ...VERIFIED_FLAP_FALLBACK_ADDRS])].slice(0, 24);
+  return fetchDexScreenerBatch(mergedAddrs, "Flap", 5_000, 10);
 }
 
 async function fetchFourMemeIcon(address: string): Promise<string | undefined> {
@@ -305,16 +342,18 @@ async function enrichMissingIcons(tokens: EnrichedBnbToken[]): Promise<EnrichedB
 }
 
 export async function buildEnrichedBnbCatalog(): Promise<EnrichedBnbToken[]> {
-  const [solverTokens, geckoFourJson, geckoBscJson, geckoVolJson, flapTokens] = await Promise.all([
+  const [solverTokens, geckoFourJson, geckoBscJson, geckoVolJson, flapTokens, pcsFlagships] = await Promise.all([
     fetchSolverBnbTokens(),
-    safeFetchJson<GeckoPoolResponse>(GECKO_FOURMEME_URL, 4_500),
-    safeFetchJson<GeckoPoolResponse>(GECKO_BSC_TRENDING_URL, 4_500),
-    safeFetchJson<GeckoPoolResponse>(GECKO_BSC_VOLUME_URL, 4_500),
+    safeFetchJson<GeckoPoolResponse>(GECKO_FOURMEME_URL, 4_000),
+    safeFetchJson<GeckoPoolResponse>(GECKO_BSC_TRENDING_URL, 4_000),
+    safeFetchJson<GeckoPoolResponse>(GECKO_BSC_VOLUME_URL, 4_000),
     fetchFlapGraduatedTokens(),
+    fetchDexScreenerBatch(VERIFIED_PCS_MEME_ADDRS, "PancakeSwap", 50_000, 10),
   ]);
 
   const fourExtra = parseGeckoPools(geckoFourJson, "Four.meme", true).slice(0, 12);
   const pcsExtra = [
+    ...pcsFlagships,
     ...parseGeckoPools(geckoBscJson, "PancakeSwap", false),
     ...parseGeckoPools(geckoVolJson, "PancakeSwap", false),
   ].slice(0, 22);
@@ -383,7 +422,7 @@ export async function onRequest(context: { readonly request: Request }): Promise
       "content-security-policy": "default-src 'none'; sandbox",
     },
   });
-  if (cacheStorage && tokens.length > 0) {
+  if (cacheStorage && tokens.length >= 20) {
     try {
       await cacheStorage.put(cacheKey, res.clone());
     } catch {

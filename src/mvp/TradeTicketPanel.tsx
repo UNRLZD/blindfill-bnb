@@ -17,7 +17,8 @@ import { motion } from "motion/react";
 import type { CatalogToken, PositionRecord, TokenInsightsResponse } from "../api.js";
 import type { ExecMode, LastExecutionBanner } from "../components/MvpTrenches.js";
 import { SlippageControl } from "../components/SlippageControl.js";
-import { resolveExactDexName, resolveStepperDexLabel } from "../components/TokenFeedRail.js";
+import { TokenAvatar, VenueStatus } from "../components/TokenIdentity.js";
+import { resolveLaunchpad } from "../lib/launchpad.js";
 import {
   DEFAULT_BUY_SLIPPAGE_BPS,
   MIN_STEALTH_SPLIT_USD,
@@ -96,28 +97,36 @@ function PnlSemiGauge(props: { readonly pct: number; readonly hasLivePrice?: boo
 }
 
 function PressureRow(props: {
-  readonly leftVal: string;
+  readonly left: number;
   readonly leftLbl: string;
-  readonly rightVal: string;
+  readonly right: number;
   readonly rightLbl: string;
-  readonly buyShare: number;
+  readonly volume?: boolean;
+  readonly estimated?: boolean;
 }) {
-  const pct = Math.max(4, Math.min(96, props.buyShare * 100));
+  const { left, right, volume, estimated } = props;
+  if (!(left > 0 || right > 0)) return null;
+  const total = left + right;
+  const format = (value: number) => {
+    if (!volume) return formatCompactInt(value);
+    const amount = value === 0 ? "$0" : formatCompactUsd(value);
+    return estimated ? "≈ " + amount : amount;
+  };
   return (
-    <div className="mvp-flow-row">
+    <div className="mvp-flow-row" title={estimated ? "Estimated from 24h volume and transaction counts" : undefined}>
       <div className="mvp-flow-nums">
         <span>
-          <span className="num mvp-flow-val">{props.leftVal}</span>{" "}
+          <span className="num mvp-flow-val">{format(left)}</span>{" "}
           <span className="mvp-flow-lbl">{props.leftLbl}</span>
         </span>
         <span>
-          <span className="num mvp-flow-val">{props.rightVal}</span>{" "}
+          <span className="num mvp-flow-val">{format(right)}</span>{" "}
           <span className="mvp-flow-lbl">{props.rightLbl}</span>
         </span>
       </div>
       <div className="mvp-pressure-track">
-        <div className="mvp-pressure-buy" style={{ width: `${pct}%` }} />
-        <div className="mvp-pressure-sell" />
+        {left > 0 && <div className="mvp-pressure-buy" style={{ flex: left / total }} />}
+        {right > 0 && <div className="mvp-pressure-sell" style={{ flex: right / total }} />}
       </div>
     </div>
   );
@@ -358,10 +367,9 @@ export function TradeOrderForm(
   const busy = props.running || props.busySellId !== null;
   const stepperChain: ChainId = props.execChain ?? token?.chain ?? "bnb";
   const stepperChainMeta = CHAIN_META[stepperChain];
-  const stepperDexLabel = resolveStepperDexLabel(
-    stepperChain,
-    token && token.chain === stepperChain ? token.venue : undefined,
-  );
+  const stepperDexLabel = token && token.chain === stepperChain
+    ? resolveLaunchpad(token).executionVenue
+    : stepperChainMeta.dexName;
 
   const selectedOpenGroup = useMemo(() => {
     if (!token) return null;
@@ -529,7 +537,7 @@ export function TradeOrderForm(
             />
             <div className="mvp-amount-right">
               <span className="mvp-amount-ccy">
-                <img src="/chains/usdc.svg" alt="" width={14} height={14} />
+                <img src="/logos/usdc.svg" alt="" width={14} height={14} />
                 <span>USDC</span>
               </span>
               <button
@@ -591,14 +599,14 @@ export function TradeOrderForm(
               <span className="num mvp-summary-val">
                 {props.execMode === "split"
                   ? "2-3 fresh wallets · Included"
-                  : `${token ? resolveExactDexName(token.chain, token.venue) : "Best"} · Included`}
+                  : `${token ? resolveLaunchpad(token).executionVenue : "Best"} · Included`}
               </span>
             </div>
           </div>
 
           {token?.executable === false && (
             <div className="mvp-inline-warn" role="alert">
-              Read-only BEP-20 lookup — not on the live BlindFill BNB execution allowlist.
+              Read-only token. This contract is outside the BlindFill BNB execution allowlist.
             </div>
           )}
 
@@ -697,7 +705,7 @@ export function TradeOrderForm(
                 {selectedOpenGroup && sellPlanLegCount > 1
                   ? `${sellPlanLegCount} fresh wallets · Included`
                   : token
-                    ? `${resolveExactDexName(token.chain, token.venue)} · Included`
+                    ? `${resolveLaunchpad(token).executionVenue} · Included`
                     : EMPTY_DASH}
               </span>
             </div>
@@ -1000,13 +1008,6 @@ export function TokenInfoSections(props: {
   }, [props.insights, token]);
 
   const activity = props.insights?.activity24h;
-  const totalTx = (activity?.buys ?? 0) + (activity?.sells ?? 0);
-  const buyTxShare = totalTx > 0 ? (activity?.buys ?? 0) / totalTx : 0.5;
-  const totalVol = (activity?.buyVolUsd ?? 0) + (activity?.sellVolUsd ?? 0);
-  const buyVolShare = totalVol > 0 ? (activity?.buyVolUsd ?? 0) / totalVol : 0.5;
-  const totalMakers = (activity?.buyers ?? 0) + (activity?.sellers ?? 0);
-  const buyerShare = totalMakers > 0 ? (activity?.buyers ?? 0) / totalMakers : 0.5;
-
   const website = props.insights?.socials.website ?? null;
   const twitter = props.insights?.socials.twitter ?? null;
   const explorerUrl =
@@ -1018,18 +1019,17 @@ export function TokenInfoSections(props: {
     <>
       <div className="mvp-ticket-sec" data-testid="about-token-panel">
         <div className="mvp-about-head">
-          <div className="mvp-sec-title">About {token.symbol}</div>
-          <div className="mvp-about-sub">
-            <img src={chainMeta.icon} alt="" width={12} height={12} />
-            <span>{chainMeta.label}</span>
-            <span className="mvp-sub-sep">·</span>
-            <span>{resolveExactDexName(token.chain, token.venue)}</span>
-            {props.insights?.createdAtMs && (
-              <>
-                <span className="mvp-sub-sep">·</span>
-                <span className="num">{formatRelativeAge(props.insights.createdAtMs)}</span>
-              </>
-            )}
+          <TokenAvatar token={token} size={32} />
+          <div>
+            <div className="mvp-about-title">
+              <span className="mvp-sec-title">About {token.symbol}</span>
+              <span className="mvp-about-sub">
+                <img src={chainMeta.icon} alt="" width={12} height={12} />
+                {chainMeta.label}
+                {props.insights?.createdAtMs && <span className="num">· {formatRelativeAge(props.insights.createdAtMs)}</span>}
+              </span>
+            </div>
+            <VenueStatus token={token} />
           </div>
         </div>
 
@@ -1055,37 +1055,17 @@ export function TokenInfoSections(props: {
           })}
         </div>
 
-        <div className="mvp-flows">
-          <PressureRow
-            leftVal={totalTx > 0 ? formatCompactInt(activity?.buys) : EMPTY_DASH}
-            leftLbl="buys"
-            rightVal={totalTx > 0 ? formatCompactInt(activity?.sells) : EMPTY_DASH}
-            rightLbl="sells"
-            buyShare={buyTxShare}
-          />
-          <PressureRow
-            leftVal={
-              totalVol > 0
-                ? formatCompactUsd(activity?.buyVolUsd)
-                : formatCompactUsd((token.vol24hUsd ?? 0) * 0.5)
-            }
-            leftLbl="buy vol"
-            rightVal={
-              totalVol > 0
-                ? formatCompactUsd(activity?.sellVolUsd)
-                : formatCompactUsd((token.vol24hUsd ?? 0) * 0.5)
-            }
-            rightLbl="sell vol"
-            buyShare={buyVolShare}
-          />
-          <PressureRow
-            leftVal={totalMakers > 0 ? formatCompactInt(activity?.buyers) : EMPTY_DASH}
-            leftLbl="buyers"
-            rightVal={totalMakers > 0 ? formatCompactInt(activity?.sellers) : EMPTY_DASH}
-            rightLbl="sellers"
-            buyShare={buyerShare}
-          />
-        </div>
+        {activity && (
+          <div className="mvp-flows">
+            <PressureRow left={activity.buys} leftLbl="buys" right={activity.sells} rightLbl="sells" />
+            <PressureRow
+              left={activity.buyVolUsd} leftLbl="buy vol"
+              right={activity.sellVolUsd} rightLbl="sell vol"
+              volume estimated={activity.estimatedVolume}
+            />
+            <PressureRow left={activity.buyers} leftLbl="buyers" right={activity.sellers} rightLbl="sellers" />
+          </div>
+        )}
 
         <div className="mvp-social-links">
           {explorerUrl && (

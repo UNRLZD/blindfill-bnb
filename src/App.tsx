@@ -29,6 +29,7 @@ import {
   formatMaxUsd,
   validateBuyRequest,
 } from "./lib/buyLimits.js";
+import { matchesTokenQuery } from "./lib/launchpad.js";
 import { formatUserError, type ErrorStage } from "./lib/formatError.js";
 import {
   applyExactSellFillToPosition,
@@ -47,15 +48,14 @@ import { SettlementNotice } from "./components/SettlementNotice.js";
 import { SlippageControl } from "./components/SlippageControl.js";
 import {
   CHAIN_META,
-  TokenAvatar,
   TokenFeedRail,
   formatCompactUsd,
   formatTokenPrice,
   formatTriPct,
-  resolveExactDexName,
 } from "./components/TokenFeedRail.js";
 import { TrackerComparison } from "./components/TrackerComparison.js";
 import { ZeroCustodyInspector } from "./components/ZeroCustodyInspector.js";
+import { ContractTail, TokenAvatar, VenueStatus } from "./components/TokenIdentity.js";
 import { TokenPickerSheet } from "./mvp/TokenPickerSheet.js";
 import { formatTokenQty, getBuyPresets } from "./mvp/format.js";
 import "./styles/tokens.css";
@@ -345,33 +345,12 @@ export function App() {
     } catch {}
   }, [session, positions, walletIndex]);
 
-  const searchHits = useMemo(() => {
+  const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return catalog
-      .filter(
-        (t) =>
-          t.symbol.toLowerCase().includes(q) ||
-          t.name.toLowerCase().includes(q) ||
-          t.address.toLowerCase().includes(q) ||
-          t.chain.toLowerCase().includes(q),
-      )
-      .slice(0, 7);
+    return q ? catalog.filter((t) => matchesTokenQuery(t, q)) : [];
   }, [catalog, searchQuery]);
-
-  const mobileSearchHits = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return catalog.slice(0, 10);
-    return catalog
-      .filter(
-        (t) =>
-          t.symbol.toLowerCase().includes(q) ||
-          t.name.toLowerCase().includes(q) ||
-          t.address.toLowerCase().includes(q) ||
-          t.chain.toLowerCase().includes(q),
-      )
-      .slice(0, 12);
-  }, [catalog, searchQuery]);
+  const searchHits = searchResults.slice(0, 7);
+  const mobileSearchHits = searchQuery.trim() ? searchResults.slice(0, 12) : catalog.slice(0, 10);
 
   const offCatalogSig = useMemo(() => {
     if (!catalogLoaded) return "";
@@ -689,6 +668,13 @@ export function App() {
     }
   }
 
+  const agentDock = (
+    <AgentCliDock
+      inviteCode={session?.inviteCode}
+      disposableRootHex={session?.disposableRootHex}
+      isBetaSession={session?.authMode === "beta_invite"}
+    />
+  );
   const selChainMeta = selectedToken ? CHAIN_META[selectedToken.chain] : CHAIN_META.bnb;
   const selTri = formatTriPct(selectedToken?.change24hPct);
   const pocChain = selectedToken?.chain ?? "bnb";
@@ -832,6 +818,7 @@ export function App() {
                           <div className="top-search-item-l">
                             <TokenAvatar token={t} size={24} />
                             <span className="td-sym">{t.symbol}</span>
+                            <ContractTail token={t} catalog={catalog} />
                             <span className="td-muted">{ch.label}</span>
                           </div>
                           <div className="top-search-item-r num">
@@ -886,7 +873,7 @@ export function App() {
           {session ? (
             <>
               <div className="bal-readout num" title="Available USDC balance" data-testid="topbar-usdc-bal">
-                <img src="/chains/usdc.svg" alt="" width={16} height={16} className="bal-ico" />
+                <img src="/logos/usdc.svg" alt="" width={16} height={16} className="bal-ico" />
                 <span className="bal-val">{farUsdc !== null ? `$${farUsdc.toFixed(2)}` : "--"}</span>
                 <span className="bal-unit">USDC</span>
               </div>
@@ -990,7 +977,7 @@ export function App() {
                       <div className="top-search-item-l">
                         <TokenAvatar token={t} size={28} />
                         <div className="mobile-search-item-meta">
-                          <span className="td-sym">{t.symbol}</span>
+                          <span className="td-sym">{t.symbol} <ContractTail token={t} catalog={catalog} /></span>
                           <span className="td-muted">{ch.label}</span>
                         </div>
                       </div>
@@ -1038,6 +1025,7 @@ export function App() {
       <main className="app-main">
         {appMode === "mvp" ? (
           <MvpTrenches
+            agentDock={agentDock}
             catalog={catalog}
             extraPrices={extraPrices}
             selectedToken={selectedToken}
@@ -1134,14 +1122,16 @@ export function App() {
                         <>
                           <div className="poc-token-bar">
                             <div className="poc-token-id">
-                              <TokenAvatar token={selectedToken} size={34} />
+                              <TokenAvatar token={selectedToken} size={40} />
                               <div>
                                 <div className="poc-token-name-row">
                                   <span className="poc-token-sym">{selectedToken.symbol}</span>
+                                  <ContractTail token={selectedToken} catalog={catalog} />
                                   <span className="td-muted">{selChainMeta.label}</span>
                                 </div>
+                                <VenueStatus token={selectedToken} />
                                 <div className="muted-xs">
-                                  {resolveExactDexName(selectedToken.chain, selectedToken.venue)} · Liq {formatCompactUsd(selectedToken.liquidityUsd)} · Vol {formatCompactUsd(selectedToken.vol24hUsd)}
+                                  Liq {formatCompactUsd(selectedToken.liquidityUsd)} · Vol {formatCompactUsd(selectedToken.vol24hUsd)}
                                 </div>
                               </div>
                             </div>
@@ -1159,13 +1149,15 @@ export function App() {
                             aria-label={`Switch token, currently ${selectedToken.symbol} on ${selChainMeta.label}`}
                           >
                             <div className="poc-mob-tok-left">
-                              <TokenAvatar token={selectedToken} size={34} />
+                              <TokenAvatar token={selectedToken} size={40} />
                               <div className="poc-mob-tok-info">
                                 <div className="poc-mob-tok-line1">
                                   <span className="poc-token-sym">{selectedToken.symbol}</span>
+                                  <ContractTail token={selectedToken} catalog={catalog} />
                                   <span className="poc-mob-tok-dot">·</span>
                                   <span className="td-muted">{selChainMeta.label}</span>
                                 </div>
+                                <VenueStatus token={selectedToken} />
                                 <div className="poc-mob-tok-line2 num">
                                   <span className="paper-text">{formatTokenPrice(selectedToken.priceUsd)}</span>
                                   <span className="poc-mob-tok-dot">·</span>
@@ -1371,6 +1363,7 @@ export function App() {
 
             <footer className="poc-footer-bar" data-testid="poc-footer-bar">
               <FooterLinks className="poc-footer-links" testId="poc-footer-links" />
+              {agentDock}
             </footer>
           </div>
         )}
@@ -1381,12 +1374,6 @@ export function App() {
         open={loginOpen}
         onClose={closeLogin}
         onAuthenticated={setSession}
-      />
-
-      {/* Sticky Bottom-Right AI Agent & CLI Command Dock (MVP & POC) */}
-      <AgentCliDock
-        inviteCode={session?.inviteCode}
-        disposableRootHex={session?.disposableRootHex}
       />
 
       {/* Shared Select Token Slide-Up Sheet (unified across MVP & POC) */}

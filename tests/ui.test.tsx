@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  normalizeTokenInsights,
   PINNED_TDX_COMPOSE_HASH,
   PINNED_TDX_MRTD,
   PINNED_TDX_RTMR3,
@@ -11,6 +12,9 @@ import { AgentCliDock, buildAgentCliSnippet } from "../src/components/AgentCliDo
 import { LoginModal } from "../src/components/LoginModal";
 import { ModeSwitcher, MODE_DESCRIPTIONS } from "../src/components/ModeSwitcher";
 import { SdkPreviewTab } from "../src/components/SdkPreviewTab";
+import { TokenAvatar, VenueStatus } from "../src/components/TokenIdentity";
+import { TokenPickerSheet } from "../src/mvp/TokenPickerSheet";
+import { TokenInfoSections } from "../src/mvp/TradeTicketPanel";
 import { TokenFeedRail } from "../src/components/TokenFeedRail";
 import { ZeroCustodyInspector } from "../src/components/ZeroCustodyInspector";
 
@@ -243,5 +247,70 @@ describe("UNRLZD BlindFill BNB UI", () => {
     expect(html).toContain("THREAT_MODEL.md");
     expect(html).not.toContain("SOLVER SLOT");
     expect(html).not.toContain("With NEAR Confidential Solver Slot");
+  });
+});
+
+describe("Token identity and market data", () => {
+  const curve = { ...SAMPLE_TOKENS[0]!, bondingProgressPct: 1.9 };
+  const spot = SAMPLE_TOKENS[1]!;
+
+  it("starts at top center and uses the actual rounded perimeter for the minimum arc", () => {
+    const html = renderToStaticMarkup(<TokenAvatar token={curve} size={32} />);
+    const perimeter = 4 * (30 - 2 * 7) + 2 * Math.PI * 7;
+    const dash = html.match(/stroke-dasharray="([^"]+)"/)?.[1]?.split(" ").map(Number);
+    expect(dash?.[0]).toBeCloseTo(perimeter * 0.04);
+    expect(dash?.[1]).toBeCloseTo(perimeter * 0.96);
+    expect(html).toContain('stroke-dashoffset="-8"');
+    expect(html).toContain('stroke="#252a30"');
+    expect(html).toContain('stroke="#22c55e"');
+    expect(html).toContain("Four.meme · Bonding Curve 1.9%");
+    expect(html).not.toContain("/chains/bnb.svg");
+  });
+
+  it("renders a track without an arc for zero progress and no ring after graduation", () => {
+    const zero = renderToStaticMarkup(<TokenAvatar token={{ ...curve, bondingProgressPct: 0 }} />);
+    expect(zero).toContain("tok-ring");
+    expect(zero).not.toContain("stroke-dasharray");
+    const token = { ...spot, address: "0x5384d176485abf7bfa98c97092771c6db24e7777" };
+    const avatar = renderToStaticMarkup(<TokenAvatar token={token} size={40} />);
+    expect(avatar).not.toContain("tok-ring");
+    expect(avatar).toContain("Flap · Graduated to PancakeSwap");
+    const status = renderToStaticMarkup(<VenueStatus token={token} />);
+    expect(status).toContain("/logos/flap.png");
+    expect(status).toContain("Graduated →");
+    expect(status).toContain("/logos/pancakeswap.png");
+  });
+
+  it("keeps the same contract identifiers in the POC rail and MVP picker", () => {
+    const catalog = ["76ffff", "acffff"].map((tail) => ({
+      ...spot, symbol: "WAJ", address: "0x" + "a".repeat(34) + tail,
+    }));
+    const common = { catalog, selectedKey: "", tickFlash: {}, onSelectToken: () => {} };
+    const rail = renderToStaticMarkup(<TokenFeedRail {...common} lastUpdatedSec={0} />);
+    const picker = renderToStaticMarkup(
+      <TokenPickerSheet
+        {...common} open onClose={() => {}} query="" onQueryChange={() => {}}
+        watchlist={new Set()} onToggleWatch={() => {}}
+      />,
+    );
+    for (const html of [rail, picker]) {
+      expect(html).toContain("·76ffff");
+      expect(html).toContain("·acffff");
+      expect(html).toContain("Four.meme · Graduated to PancakeSwap");
+      expect(html).not.toContain("tok-curve-bar");
+    }
+  });
+
+  it("omits absent flows even with catalog volume and keeps genuine one-sided flows", () => {
+    const about = (activity24h: Record<string, number>) => renderToStaticMarkup(
+      <TokenInfoSections token={spot} insights={normalizeTokenInsights({ activity24h })} />,
+    );
+    expect(about({})).not.toContain("mvp-pressure-track");
+    const oneSide = about({ buys: 8, buyVolUsd: 250 });
+    expect(oneSide).toContain("buys");
+    expect(oneSide).toContain("buy vol");
+    expect(oneSide).not.toContain("buyers");
+    expect(oneSide).not.toContain("mvp-pressure-sell");
+    expect(about({ sellers: 1 })).toContain("mvp-pressure-sell");
   });
 });

@@ -1,16 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronsLeft, ChevronsRight, Loader2, Search, Star } from "lucide-react";
 import type { CatalogToken } from "../api.js";
-import {
-  VENUE_FILTER_OPTIONS,
-  matchesBnbVenue,
-  resolveExactDexName,
-  resolveSafeTokenIconSrc,
-  resolveTokenSymbolGlyph,
-  type BnbVenueFilter,
-} from "../components/TokenFeedRail.js";
+import { VENUE_FILTER_OPTIONS } from "../components/TokenFeedRail.js";
+import { ContractTail, CurveChip, TokenAvatar } from "../components/TokenIdentity.js";
+import { contractTail, matchesBnbVenue, matchesTokenQuery, prioritizeCurves, type BnbVenueFilter } from "../lib/launchpad.js";
 import { lookupBep20Token } from "../lib/api.js";
-import { CHAIN_META, formatCompactUsd, formatTokenPrice, formatTriPct } from "./format.js";
+import { formatCompactUsd, formatTokenPrice, formatTriPct } from "./format.js";
 
 type SortTab = "trending" | "gainers" | "volume" | "watchlist";
 
@@ -22,43 +17,6 @@ const SORT_TABS: readonly { id: SortTab; label: string }[] = [
 ];
 
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
-
-export function MvpTokenAvatar(props: {
-  readonly token: CatalogToken;
-  readonly size?: number;
-  readonly showChain?: boolean;
-}) {
-  const [broken, setBroken] = useState(false);
-  const size = props.size ?? 34;
-  const ch = CHAIN_META[props.token.chain];
-  const dotSize = size >= 36 ? 14 : 13;
-  const iconSrc = resolveSafeTokenIconSrc(props.token.icon);
-  const { glyph, isEmoji } = resolveTokenSymbolGlyph(props.token.symbol);
-
-  useEffect(() => {
-    setBroken(false);
-  }, [iconSrc]);
-
-  return (
-    <span className="mvp-avatar" style={{ width: size, height: size }}>
-      {iconSrc && !broken ? (
-        <img
-          src={iconSrc}
-          alt={props.token.symbol}
-          width={size}
-          height={size}
-          loading="lazy"
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        <span className={`mvp-avatar-mono ${isEmoji ? "is-emoji" : ""}`}>{glyph}</span>
-      )}
-      {props.showChain !== false && (
-        <img src={ch.icon} alt={ch.short} className="mvp-avatar-chain" width={dotSize} height={dotSize} />
-      )}
-    </span>
-  );
-}
 
 export function TokenFeedBody(props: {
   readonly catalog: readonly CatalogToken[];
@@ -112,14 +70,7 @@ export function TokenFeedBody(props: {
     const list = props.catalog.filter((t) => {
       const key = `${t.chain}:${t.address.toLowerCase()}`;
       if (sortTab === "watchlist" && !props.watchlist.has(key)) return false;
-      if (!matchesBnbVenue(t, venueFilter)) return false;
-      if (!q) return true;
-      return (
-        t.symbol.toLowerCase().includes(q) ||
-        t.name.toLowerCase().includes(q) ||
-        t.address.toLowerCase().includes(q) ||
-        resolveExactDexName(t.chain, t.venue).toLowerCase().includes(q)
-      );
+      return matchesBnbVenue(t, venueFilter) && matchesTokenQuery(t, q);
     });
 
     let sorted = list;
@@ -129,10 +80,13 @@ export function TokenFeedBody(props: {
       sorted = [...list].sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
     }
 
-    if (lookupToken && !sorted.some((t) => t.address.toLowerCase() === lookupToken.address.toLowerCase())) {
-      return [lookupToken, ...sorted];
+    if (
+      lookupToken && matchesBnbVenue(lookupToken, venueFilter) &&
+      !sorted.some((t) => t.address.toLowerCase() === lookupToken.address.toLowerCase())
+    ) {
+      sorted.unshift(lookupToken);
     }
-    return sorted;
+    return prioritizeCurves(sorted, venueFilter);
   }, [props.catalog, trimmedQuery, sortTab, venueFilter, props.watchlist, lookupToken]);
 
   return (
@@ -222,12 +176,6 @@ export function TokenFeedBody(props: {
             const flash = props.tickFlash[key];
             const starred = props.watchlist.has(key);
             const tri = formatTriPct(t.change24hPct);
-            const curvePct =
-              typeof t.bondingProgressPct === "number" &&
-              Number.isFinite(t.bondingProgressPct) &&
-              t.bondingProgressPct < 100
-                ? Math.max(0, Math.min(100, t.bondingProgressPct))
-                : null;
             const primaryMetric =
               t.mcapUsd && t.mcapUsd > 0
                 ? { val: formatCompactUsd(t.mcapUsd), unit: "MC" }
@@ -244,25 +192,17 @@ export function TokenFeedBody(props: {
                   onClick={() => props.onSelectToken(t)}
                 >
                   <div className="mvp-tok-left">
-                    <MvpTokenAvatar token={t} size={32} />
+                    <TokenAvatar token={t} size={32} />
                     <div className="mvp-tok-meta">
                       <div className="mvp-tok-sym-row">
                         <span className="mvp-tok-sym">{t.symbol}</span>
+                        <ContractTail token={t} catalog={props.catalog} />
+                        <CurveChip token={t} />
                         {t.executable === false && <span className="tok-readonly-tag">Read-only</span>}
                       </div>
                       <div className="mvp-tok-price num">
                         <span>{formatTokenPrice(t.priceUsd)}</span>
-                        {curvePct !== null && (
-                          <span className="tok-curve-chip" title="Four.meme bonding curve progress">
-                            {curvePct.toFixed(1)}%
-                          </span>
-                        )}
                       </div>
-                      {curvePct !== null && (
-                        <div className="tok-curve-bar" aria-label={`Bonding curve ${curvePct.toFixed(1)}%`}>
-                          <span className="tok-curve-fill" style={{ width: `${curvePct}%` }} />
-                        </div>
-                      )}
                     </div>
                   </div>
                   <div className="mvp-tok-right num">
@@ -331,7 +271,8 @@ export function RetractableRail(props: {
               const active = key === props.selectedKey;
               const flash = props.tickFlash[key];
               const tri = formatTriPct(t.change24hPct);
-              const tip = `${t.symbol} (BNB Chain) · ${formatTokenPrice(t.priceUsd)} · ${tri.text}`;
+              const tail = contractTail(t, props.catalog);
+              const tip = `${t.symbol}${tail ? " ·" + tail : ""} (BNB Chain) · ${formatTokenPrice(t.priceUsd)} · ${tri.text}`;
               return (
                 <button
                   key={key}
@@ -341,7 +282,7 @@ export function RetractableRail(props: {
                   aria-label={tip}
                   onClick={() => props.onSelectToken(t)}
                 >
-                  <MvpTokenAvatar token={t} size={32} />
+                  <TokenAvatar token={t} size={32} />
                 </button>
               );
             })}

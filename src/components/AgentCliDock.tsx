@@ -7,7 +7,7 @@ const BLINDFILL_SDK_VERSION = "0.2.0";
 export type DockTarget = "agent" | "cli";
 export type DockScope = "verify" | "trade";
 
-export const DOCK_TITLE = "Verify and trade with AI agents or from CLI";
+export const DOCK_TITLE = "Verify and trade with AI agents or the CLI";
 export const DOCK_COMPACT_TITLE = "AI / CLI";
 export const DOCK_FOOTER_CAPTION = "Verifies the Intel TDX enclave & live BNB quote on solver.unrealized.trade.";
 export const DEFAULT_INVITE_PLACEHOLDER = "YOUR_INVITE_CODE";
@@ -116,6 +116,8 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
   const [masked, setMasked] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -135,8 +137,12 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
 
   useEffect(() => {
     if (!open) return;
+    closeRef.current?.focus({ preventScroll: true });
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+      }
     };
     const onPointerDown = (e: PointerEvent) => {
       const node = e.target as Node | null;
@@ -217,7 +223,7 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
 
   const statusText =
     scope === "verify"
-      ? "Zero-risk sealed enclave & quote check"
+      ? "Verify the enclave and quote for $0"
       : isBetaSession
         ? "Self-funded beta root is never copied into prompts"
         : "Includes disposable $10 demo key";
@@ -255,7 +261,11 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
               <button
                 type="button"
                 className="agent-dock-close"
-                onClick={() => setOpen(false)}
+                ref={closeRef}
+                onClick={() => {
+                  setOpen(false);
+                  triggerRef.current?.focus({ preventScroll: true });
+                }}
                 aria-label="Close AI and CLI command console"
               >
                 <X size={14} strokeWidth={2.1} aria-hidden="true" />
@@ -397,14 +407,14 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
         type="button"
         className={`agent-dock-trigger ${open ? "is-open" : ""}`}
         onClick={() => setOpen((v) => !v)}
+        ref={triggerRef}
+        title={DOCK_TITLE}
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls="agent-cli-console"
         data-testid="agent-dock-trigger"
       >
-        <span className="agent-dock-keycap" aria-hidden="true">
-          <Terminal size={13} strokeWidth={2.2} />
-        </span>
-        <span className="agent-dock-trigger-title">{DOCK_TITLE}</span>
+        <Terminal size={13} strokeWidth={2.2} aria-hidden="true" />
         <span className="agent-dock-trigger-compact num">{DOCK_COMPACT_TITLE}</span>
         <ChevronUp
           size={14}

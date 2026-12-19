@@ -118,8 +118,8 @@ function routeChainIcons(routeText: string): readonly string[] {
   const lower = routeText.toLowerCase();
   const icons: string[] = [];
   if (lower.includes("bnb") || lower.includes("bsc")) icons.push("/chains/bnb.svg");
-  if (lower.includes("near")) icons.push("/chains/near.svg");
-  if (lower.includes("usdc")) icons.push("/chains/usdc.svg");
+  if (lower.includes("near")) icons.push("/logos/near-intents.jpg");
+  if (lower.includes("usdc")) icons.push("/logos/usdc.svg");
   if (icons.length === 0) icons.push("/chains/bnb.svg");
   return icons.slice(0, 2);
 }
@@ -243,7 +243,7 @@ export function SdkPreviewTab(props: {
 
             {/* LEFT INGRESS NODE 1: Private BNB / USDC Funding */}
             <rect x="20" y="51" width="204" height="68" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
-            <image href="/chains/usdc.svg" x="34" y="65" width="16" height="16" clipPath="url(#clipUsdc)" />
+            <image href="/logos/usdc.svg" x="34" y="65" width="16" height="16" clipPath="url(#clipUsdc)" />
             <image href="/chains/bnb.svg" x="50" y="65" width="16" height="16" clipPath="url(#clipBnbIn)" />
             <text x="74" y="77" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Private USDC Vault
@@ -397,7 +397,7 @@ export function SdkPreviewTab(props: {
             <div className="ep-hub-mob-card">
               <div className="ep-hub-mob-top">
                 <span className="ep-logo-stack">
-                  <img src="/chains/usdc.svg" alt="" width={16} height={16} />
+                  <img src="/logos/usdc.svg" alt="" width={16} height={16} />
                   <img src="/chains/bnb.svg" alt="" width={16} height={16} />
                 </span>
                 <span className="ep-hub-title">Private USDC Vault · BlindFill BNB</span>

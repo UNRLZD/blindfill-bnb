@@ -1,16 +1,16 @@
 /* UNRLZD monochrome design tokens — black & white surfaces, crisp hairlines, surgical #50e397 buy / #f16a6a sell */
 :root {
-  --bg-page: #0a0a0a;
+  --bg-page: #0b0d0e;
   --bg-canvas: #080808;
   --bg-ticket: #0e0e0e;
-  --bg-panel: #111111;
-  --bg-raised: #161616;
+  --bg-panel: #111417;
+  --bg-raised: #171b1f;
   --bg-raised-2: #1f1f1f;
   --bg-hover: #161616;
   --bg-floating: #141414;
   --bg-modal: #131313;
   --bg-drawer: #0c0c0c;
-  --border: #1e1e1e;
+  --border: #212528;
   --border-panel: #1e1e1e;
   --border-row: #171717;
   --border-strong: #2a2a2a;
@@ -19,7 +19,7 @@
   --focus-hairline: rgba(255, 255, 255, 0.28);
   --text-1: #f4f4f2;
   --text-2: #a3a3a3;
-  --text-3: #6e6e6e;
+  --text-3: #878d93;
   --paper: #f4f4f2;
   --paper-rgb: 244, 244, 242;
   --on-paper: #0a0a0a;

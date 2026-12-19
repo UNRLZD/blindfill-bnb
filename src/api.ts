@@ -20,6 +20,7 @@ import {
   clampSlippageBps,
   computeFittingStealthSplits,
 } from "./lib/buyLimits.js";
+import { resolveLaunchpad } from "./lib/launchpad.js";
 import { loginBetaInvite as loginBetaInviteCore } from "./lib/api.js";
 import {
   VERIFIED_FLAP_ADDRS,
@@ -263,6 +264,7 @@ export interface TokenInsightsResponse {
     readonly sells: number;
     readonly buyVolUsd: number;
     readonly sellVolUsd: number;
+    readonly estimatedVolume?: boolean;
     readonly buyers: number;
     readonly sellers: number;
   };
@@ -641,7 +643,10 @@ export function subscribeTokenStream(
 export function normalizeTokenInsights(raw: unknown): TokenInsightsResponse | null {
   if (!raw || typeof raw !== "object") return null;
   const root = raw as Record<string, unknown>;
-  const src = (root.insights && typeof root.insights === "object" ? root.insights : root) as Record<string, unknown>;
+  const payload = "insights" in root ? root.insights : root;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const src = payload as Record<string, unknown>;
+  if (!["changes", "activity24h", "security", "socials", "recentTrades", "holders", "createdAtMs"].some((key) => src[key] != null)) return null;
 
   const chRaw = (src.changes && typeof src.changes === "object" ? src.changes : {}) as Record<string, unknown>;
   const actRaw = (src.activity24h && typeof src.activity24h === "object" ? src.activity24h : {}) as Record<string, unknown>;
@@ -742,9 +747,10 @@ async function fetchBrowserBscInsights(
     const sells = toNonNegNumber(tx24?.sells);
     const vol24 = toNonNegNumber((top.volume as { h24?: number } | undefined)?.h24);
     const totalTx = buys + sells;
-    const buyVolUsd = totalTx > 0 ? (vol24 * buys) / totalTx : vol24 / 2;
-    const sellVolUsd = Math.max(0, vol24 - buyVolUsd);
-    const pc = top.priceChange as { m5?: number; h1?: number; h6?: number; h24?: number } | undefined;
+    // The pair feed reports aggregate USD volume and directional counts.
+    const buyVolUsd = totalTx > 0 ? (vol24 * buys) / totalTx : 0;
+    const sellVolUsd = totalTx > 0 ? Math.max(0, vol24 - buyVolUsd) : 0;
+    const pc = top.priceChange as { m5?: number; h1?: number; h4?: number; h24?: number } | undefined;
     const info = top.info as {
       websites?: Array<{ url?: string }>;
       socials?: Array<{ type?: string; url?: string }>;
@@ -753,10 +759,10 @@ async function fetchBrowserBscInsights(
       changes: {
         m5: toFiniteOrNull(pc?.m5),
         h1: toFiniteOrNull(pc?.h1),
-        h4: toFiniteOrNull(pc?.h6),
+        h4: toFiniteOrNull(pc?.h4),
         h24: toFiniteOrNull(pc?.h24),
       },
-      activity24h: { buys, sells, buyVolUsd, sellVolUsd, buyers: 0, sellers: 0 },
+      activity24h: { buys, sells, buyVolUsd, sellVolUsd, estimatedVolume: true, buyers: 0, sellers: 0 },
       security: { passedCount: 0, watchCount: 0, checks: [] },
       socials: {
         website: cleanHref(info?.websites?.[0]?.url),
@@ -786,13 +792,10 @@ export async function fetchTokenInsights(
       const parsed = normalizeTokenInsights(j);
       if (parsed) return parsed;
     }
-    if (chain === "bnb") {
-      return await fetchBrowserBscInsights(address, signal);
-    }
-    return null;
   } catch {
-    return null;
+    // A network error or invalid JSON can also leave the solver without insights.
   }
+  return chain === "bnb" && !signal?.aborted ? fetchBrowserBscInsights(address, signal) : null;
 }
 
 export async function fetchTickers(signal?: AbortSignal): Promise<TickerQuote[]> {
@@ -1057,13 +1060,7 @@ function mergeCatalogTokens(base: readonly CatalogToken[], extra: readonly Catal
 
 async function enrichMissingFourMemeIconsBrowser(tokens: readonly CatalogToken[]): Promise<CatalogToken[]> {
   const missing = tokens
-    .filter(
-      (t) =>
-        !t.icon &&
-        (t.venue === "Four.meme" ||
-          t.address.toLowerCase().endsWith("4444") ||
-          t.address.toLowerCase().endsWith("ffff")),
-    )
+    .filter((t) => !t.icon && resolveLaunchpad(t).originLaunchpad === "fourmeme")
     .slice(0, 10);
   if (missing.length === 0) return [...tokens];
 

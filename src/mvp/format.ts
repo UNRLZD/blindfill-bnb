@@ -6,7 +6,7 @@ import type {
   TokenInsightsResponse,
   TokenSecurityCheck,
 } from "../api.js";
-import { resolveExactDexName } from "../components/TokenFeedRail.js";
+import { resolveLaunchpad } from "../lib/launchpad.js";
 import { clampOutlierWicks, isPlausibleLiveTick } from "./klineMath.js";
 
 export const CHAIN_META: Record<
@@ -16,7 +16,7 @@ export const CHAIN_META: Record<
   solana: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", color: "#F0B90B", dexName: "Four.meme / PCS" },
   base: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", color: "#F0B90B", dexName: "Four.meme / PCS" },
   robinhood: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", color: "#F0B90B", dexName: "Four.meme / PCS" },
-  near: { label: "NEAR Intents", short: "NEAR", icon: "/chains/near.svg", color: "#f4f4f2", dexName: "NEAR Intents" },
+  near: { label: "NEAR Intents", short: "NEAR", icon: "/logos/near-intents.jpg", color: "#f4f4f2", dexName: "NEAR Intents" },
   bnb: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", color: "#F0B90B", dexName: "Four.meme / PCS" },
 };
 
@@ -259,7 +259,7 @@ export function resolveSecuritySummary(
       id: "verified-pool",
       label: "Verified pool liquidity",
       status: token.liquidityUsd >= 25_000 ? "pass" : "watch",
-      detail: `${formatCompactUsd(token.liquidityUsd)} pooled on ${resolveExactDexName(token.chain, token.venue)}`,
+      detail: `${formatCompactUsd(token.liquidityUsd)} pooled on ${resolveLaunchpad(token).executionVenue}`,
     },
     {
       id: "active-volume",

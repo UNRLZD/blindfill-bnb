@@ -3143,7 +3143,7 @@
   border-color: var(--focus-hairline);
 }
 
-/* BlindFill BNB: Four.meme curve progress bar, read-only badge & emoji fallback */
+/* Shared token rows */
 .tok-sym-row,
 .mvp-tok-sym-row {
   display: flex;
@@ -3162,34 +3162,6 @@
   padding: 0 4px;
   line-height: 1.45;
   flex-shrink: 0;
-}
-
-.tok-curve-chip {
-  margin-left: 6px;
-  color: var(--text-2);
-  font-size: 10px;
-}
-
-.tok-curve-bar {
-  margin-top: 3px;
-  width: 100%;
-  max-width: 92px;
-  height: 2px;
-  background: var(--border);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.tok-curve-fill {
-  display: block;
-  height: 100%;
-  background: var(--paper);
-}
-
-.tok-monogram.is-emoji,
-.mvp-avatar-mono.is-emoji {
-  font-size: 15px;
-  line-height: 1;
 }
 
 /* ZeroCustodyInspector RPC toggle & single-chain BNB matrix */

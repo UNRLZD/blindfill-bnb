@@ -327,7 +327,7 @@ export function FlowVisualizer(props: {
               </div>
               <div className="ep-mf-transfer">
                 <span className="ep-mf-node">
-                  <img src="/chains/usdc.svg" alt="USDC" width={14} height={14} />
+                  <img src="/logos/usdc.svg" alt="USDC" width={14} height={14} />
                   <span>Private Vault</span>
                 </span>
                 <div className="ep-mf-wire-col">
@@ -500,7 +500,7 @@ export function FlowVisualizer(props: {
                   <div className="ep-mf-wire" />
                 </div>
                 <span className="ep-mf-node is-target">
-                  <img src="/chains/usdc.svg" alt="USDC" width={14} height={14} />
+                  <img src="/logos/usdc.svg" alt="USDC" width={14} height={14} />
                   <span>Private Vault</span>
                 </span>
               </div>

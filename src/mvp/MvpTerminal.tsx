@@ -32,14 +32,14 @@ import {
 import { FooterLinks } from "../components/FooterLinks.js";
 import type { ExecMode, LastExecutionBanner } from "../components/MvpTrenches.js";
 import { SettlementNotice } from "../components/SettlementNotice.js";
-import { resolveVenueLogo } from "../components/TokenFeedRail.js";
+import { ContractTail, TokenAvatar, VenueStatus } from "../components/TokenIdentity.js";
 import type { ErrorStage } from "../lib/formatError.js";
 import "../styles/tokens.css";
 import "../styles/mvp.css";
 import { extractUserFills } from "./chartMarkers/markers.js";
 import { DotPrivacyShield, DotVeilBridge, HalftoneCorner } from "./dotArt/ConfidentialDotArt.js";
 import { KlineChartPanel } from "./KlineChartPanel.js";
-import { MvpTokenAvatar, RetractableRail } from "./RetractableRail.js";
+import { RetractableRail } from "./RetractableRail.js";
 import { SharePnlModal, type SharePnlData } from "./SharePnlModal.js";
 import {
   groupClosedPositionsByToken,
@@ -117,6 +117,7 @@ function InlineDivergingBar(props: { readonly pct: number; readonly maxAbs: numb
 }
 
 export interface MvpTerminalProps {
+  readonly agentDock?: React.ReactNode;
   readonly catalog: readonly CatalogToken[];
   readonly extraPrices?: Readonly<Record<string, number>>;
   readonly selectedToken: CatalogToken | null;
@@ -175,6 +176,9 @@ export function MvpTerminal(props: MvpTerminalProps) {
   const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(() => new Set());
 
   // Native trade sheet state (<= 959px: phone + tablet portrait)
+  const [desktop, setDesktop] = useState(
+    () => typeof window === "undefined" || window.matchMedia?.("(min-width: 960px)").matches !== false,
+  );
   const [mobileTradeSheet, setMobileTradeSheet] = useState<"buy" | "sell" | null>(null);
   const [sellTimes, setSellTimes] = useState<Record<string, number>>({});
 
@@ -183,11 +187,13 @@ export function MvpTerminal(props: MvpTerminalProps) {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia("(min-width: 960px)");
     const onChange = () => {
+      setDesktop(mq.matches);
       if (mq.matches) {
         setMobileTradeSheet(null);
         setLowerTab((cur) => (cur === "info" ? "trades" : cur));
       }
     };
+    onChange();
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
@@ -291,6 +297,7 @@ export function MvpTerminal(props: MvpTerminalProps) {
     setInsights(null);
     setLiveTrades([]);
     setFreshTradeIds(new Set());
+    setLoadedCandles([]);
     setTradesPaused(false);
     setFrozenTrades(null);
 
@@ -322,6 +329,19 @@ export function MvpTerminal(props: MvpTerminalProps) {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     };
   }, [token?.chain, token?.address, ingestTrades]);
+
+  // Use the chart's opening price near the four-hour boundary when the
+  // pair feed supplies only a six-hour change. Never relabel a 6H move.
+  const displayInsights = useMemo(() => {
+    if (!insights || insights.changes.h4 !== null || !token || token.priceUsd <= 0) return insights;
+    const boundary = Date.now() / 1000 - 4 * 3600;
+    const step = loadedCandles.length >= 2
+      ? Math.max(150, Math.abs(loadedCandles[1]!.t - loadedCandles[0]!.t))
+      : 150;
+    const bar = loadedCandles.find((b) => Math.abs(b.t - boundary) <= step);
+    if (!bar || bar.o <= 0) return insights;
+    return { ...insights, changes: { ...insights.changes, h4: (token.priceUsd / bar.o - 1) * 100 } };
+  }, [insights, token, loadedCandles]);
 
   const selectedEntryPriceUsd = useMemo(() => {
     if (!token) return null;
@@ -542,10 +562,11 @@ export function MvpTerminal(props: MvpTerminalProps) {
                     onClick={props.onOpenTokenPicker}
                     aria-label={`Switch token, currently ${token.symbol}`}
                   >
-                    <MvpTokenAvatar token={token} size={34} />
+                    <TokenAvatar token={token} size={40} />
                     <div className="mvp-mob-tokid">
                       <span className="mvp-mob-tokrow">
                         <span className="mvp-mob-sym">{token.symbol}</span>
+                        <ContractTail token={token} catalog={props.catalog} />
                         <ChevronDown size={15} className="mvp-mob-chev" />
                       </span>
                       <span className="mvp-mob-sub">
@@ -559,6 +580,8 @@ export function MvpTerminal(props: MvpTerminalProps) {
                     <span className={`mvp-mob-delta ${chg24.cls}`}>{chg24.text}</span>
                   </div>
                 </div>
+
+                <VenueStatus token={token} />
 
                 {/* Crisp 3-Cell Monochrome Stat Strip */}
                 <div className="mvp-mob-stats num" data-testid="mobile-stat-strip">
@@ -586,7 +609,7 @@ export function MvpTerminal(props: MvpTerminalProps) {
             {token ? (
               <>
                 <div className="mvp-hdr-id">
-                  <MvpTokenAvatar token={token} size={40} />
+                  <TokenAvatar token={token} size={40} />
                   <div className="mvp-hdr-text">
                     <div className="mvp-hdr-toprow">
                       <button
@@ -598,8 +621,10 @@ export function MvpTerminal(props: MvpTerminalProps) {
                         title="Switch token"
                       >
                         <span className="mvp-hdr-sym">{token.symbol}</span>
+                        <ContractTail token={token} catalog={props.catalog} />
                         <ChevronDown size={14} className="mvp-hdr-chev" aria-hidden="true" />
                       </button>
+                      {token.name !== token.symbol && <span className="mvp-hdr-name" title={token.name}>{token.name}</span>}
                       <div className="mvp-hdr-icons">
                         {insights?.socials.website && (
                           <a
@@ -646,45 +671,20 @@ export function MvpTerminal(props: MvpTerminalProps) {
                           <Star size={12} fill={selectedStarred ? "currentColor" : "none"} />
                         </button>
                       </div>
-                    </div>
-
-                    <div className="mvp-hdr-subrow">
-                      <span className="mvp-hdr-name">{token.name}</span>
-                      <span className="mvp-hdr-bar">|</span>
-                      <span className="mvp-hdr-venue-badge num" data-testid="mvp-venue-badge">
-                        <img
-                          src={resolveVenueLogo(token.venue)}
-                          alt=""
-                          width={13}
-                          height={13}
-                          className="venue-pill-ico"
-                        />
-                        <span>
-                          {typeof token.bondingProgressPct === "number" &&
-                          Number.isFinite(token.bondingProgressPct) &&
-                          token.bondingProgressPct < 100
-                            ? `Four.meme Bonding Curve · ${token.bondingProgressPct.toFixed(1)}%`
-                            : token.venue === "Flap"
-                              ? "Flap · PancakeSwap"
-                              : token.venue || "PancakeSwap"}
-                        </span>
-                      </span>
-                      {insights?.createdAtMs && (
-                        <>
-                          <span className="mvp-hdr-bar">|</span>
-                          <span className="num">{formatRelativeAge(insights.createdAtMs)}</span>
-                        </>
-                      )}
-                      <span className="mvp-hdr-bar">|</span>
                       <button
                         type="button"
                         className="mvp-hdr-copy num"
                         onClick={copyAddress}
+                        aria-label="Copy contract address"
                         title={`Copy ${token.address}`}
                       >
                         <span>{shortAddr(token.address)}</span>
                         {copiedAddr ? <Check size={11} /> : <Copy size={11} />}
                       </button>
+                    </div>
+                    <div className="mvp-hdr-subrow" data-testid="mvp-venue-badge">
+                      <VenueStatus token={token} />
+                      {insights?.createdAtMs && <span className="num">· {formatRelativeAge(insights.createdAtMs)}</span>}
                     </div>
                   </div>
                 </div>
@@ -1590,7 +1590,7 @@ export function MvpTerminal(props: MvpTerminalProps) {
               {/* Mobile Info Tab: About <TOKEN> + Flat Monochrome Token Safety Grid */}
               {lowerTab === "info" && (
                 <div className="mvp-mob-info-wrap" data-testid="mobile-info-panel">
-                  <TokenInfoSections token={token} insights={insights} />
+                  <TokenInfoSections token={token} insights={displayInsights} />
                 </div>
               )}
             </div>
@@ -1602,7 +1602,7 @@ export function MvpTerminal(props: MvpTerminalProps) {
           token={token}
           catalog={props.catalog}
           extraPrices={props.extraPrices}
-          insights={insights}
+          insights={displayInsights}
           farUsdc={props.farUsdc}
           maxSwapUsd={props.maxSwapUsd}
           usdInput={props.usdInput}
@@ -1643,6 +1643,7 @@ export function MvpTerminal(props: MvpTerminalProps) {
           })}
         </div>
         <FooterLinks className="mvp-footer-links" testId="mvp-footer-links" />
+        {desktop && props.agentDock}
       </footer>
 
       {/* Flagship UNRLZD Sticky Bottom Action Bar (<= 959px: phone + tablet portrait) */}
@@ -1665,6 +1666,7 @@ export function MvpTerminal(props: MvpTerminalProps) {
         >
           Buy {token?.symbol ?? "Token"}
         </button>
+        {!desktop && props.agentDock}
       </div>
 
       {/* Slide-Up Mobile Trade Sheet */}
@@ -1694,10 +1696,11 @@ export function MvpTerminal(props: MvpTerminalProps) {
               <div className="mvp-sheet-handle" aria-hidden="true" />
               <div className="mvp-sheet-head">
                 <div className="mvp-sheet-head-l">
-                  {token && <MvpTokenAvatar token={token} size={26} />}
+                  {token && <TokenAvatar token={token} size={26} />}
                   <div className="mvp-sheet-titles">
                     <span className="mvp-sheet-title">
                       {mobileTradeSheet === "buy" ? "Buy" : "Sell"} {token?.symbol ?? ""}
+                      {token && <ContractTail token={token} catalog={props.catalog} />}
                     </span>
                     <span className="mvp-sheet-sub num">
                       {props.farUsdc !== null ? `$${props.farUsdc.toFixed(2)} available` : "Shielded USDC"}

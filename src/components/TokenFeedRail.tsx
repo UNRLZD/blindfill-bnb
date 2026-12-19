@@ -1,86 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
 import type { ChainId } from "@unrlzd/blindfill";
-import { logoProxyUrl, type CatalogToken } from "../api.js";
+import type { CatalogToken } from "../api.js";
+import { ContractTail, CurveChip, TokenAvatar } from "./TokenIdentity.js";
+import { matchesBnbVenue, matchesTokenQuery, prioritizeCurves, type BnbVenueFilter } from "../lib/launchpad.js";
 import { lookupBep20Token } from "../lib/api.js";
 import "../styles/poc.css";
 
-export type BnbVenueFilter = "all" | "fourmeme" | "pancakeswap" | "flap";
+export { matchesBnbVenue, type BnbVenueFilter } from "../lib/launchpad.js";
+export { TokenAvatar } from "./TokenIdentity.js";
 
 export const CHAIN_META: Record<ChainId, { label: string; short: string; icon: string; dexName: string }> = {
   solana: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
   base: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
   robinhood: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
-  near: { label: "NEAR Intents", short: "NEAR", icon: "/chains/near.svg", dexName: "NEAR Intents" },
+  near: { label: "NEAR Intents", short: "NEAR", icon: "/logos/near-intents.jpg", dexName: "NEAR Intents" },
   bnb: { label: "BNB Chain", short: "BNB", icon: "/chains/bnb.svg", dexName: "Four.meme / PCS / Flap" },
 };
 
-const GENERIC_DEX_PLACEHOLDER_RE = /\b(?:SOL|BASE|HOOD|BNB|NEAR|Robinhood|Base|Solana)\s+DEX\b/i;
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
-
-export function isFourMemeToken(t: CatalogToken): boolean {
-  return (
-    t.venue.toLowerCase().includes("four") ||
-    (typeof t.bondingProgressPct === "number" && Number.isFinite(t.bondingProgressPct) && t.bondingProgressPct < 100)
-  );
-}
-
-export function isFlapToken(t: CatalogToken): boolean {
-  return !isFourMemeToken(t) && t.venue.toLowerCase().includes("flap");
-}
-
-export function matchesBnbVenue(t: CatalogToken, filter: BnbVenueFilter): boolean {
-  if (filter === "all") return true;
-  if (filter === "fourmeme") return isFourMemeToken(t);
-  if (filter === "flap") return isFlapToken(t);
-  return !isFourMemeToken(t) && !isFlapToken(t);
-}
-
-export function resolveVenueLogo(venue?: string): string {
-  const v = (venue ?? "").toLowerCase();
-  if (v.includes("four")) return "/logos/fourmeme.png";
-  if (v.includes("flap")) return "/logos/flap.png";
-  return "/logos/pancakeswap.png";
-}
-
-export function resolveTokenSymbolGlyph(symbol: string): { readonly glyph: string; readonly isEmoji: boolean } {
-  const chars = Array.from((symbol || "?").trim());
-  const first = chars[0] ?? "?";
-  const isEmoji = /\p{Extended_Pictographic}/u.test(first);
-  if (isEmoji) {
-    // Include trailing variation selector (FE0F) if present, e.g. 🛡️
-    const second = chars[1];
-    const glyph = second === "\uFE0F" ? `${first}${second}` : first;
-    return { glyph, isEmoji: true };
-  }
-  return { glyph: chars.slice(0, 2).join("").toUpperCase(), isEmoji: false };
-}
-
-export function resolveSafeTokenIconSrc(icon: string | undefined): string | null {
-  if (!icon) return null;
-  const trimmed = icon.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("/")) return trimmed;
-  if (/^https?:\/\//i.test(trimmed)) return logoProxyUrl(trimmed);
-  return null;
-}
-
-export function resolveExactDexName(chain: ChainId, venue?: string): string {
-  const trimmed = venue?.trim() ?? "";
-  if (trimmed && !GENERIC_DEX_PLACEHOLDER_RE.test(trimmed) && trimmed.toUpperCase() !== "DEX") {
-    return trimmed;
-  }
-  return CHAIN_META[chain].dexName;
-}
-
-export function resolveStepperDexLabel(chain: ChainId, venue?: string): string {
-  const exact = resolveExactDexName(chain, venue);
-  if (exact.includes("·")) {
-    const tail = exact.split("·").pop()?.trim();
-    if (tail) return tail;
-  }
-  return exact;
-}
 
 export const VENUE_FILTER_OPTIONS: readonly { id: BnbVenueFilter; label: string; icon?: string }[] = [
   { id: "all", label: "All" },
@@ -127,37 +65,6 @@ export function formatTriPct(v: number | undefined): { text: string; cls: "pos" 
   }
   const abs = Math.abs(v).toFixed(v >= 100 || v <= -100 ? 1 : 2);
   return v > 0 ? { text: `▲ ${abs}%`, cls: "pos" } : { text: `▼ ${abs}%`, cls: "neg" };
-}
-
-export function TokenAvatar(props: { readonly token: CatalogToken; readonly size?: number }) {
-  const [broken, setBroken] = useState(false);
-  const size = props.size ?? 32;
-  const ch = CHAIN_META[props.token.chain];
-  const dotSize = size >= 36 ? 14 : 12;
-  const iconSrc = resolveSafeTokenIconSrc(props.token.icon);
-  const { glyph, isEmoji } = resolveTokenSymbolGlyph(props.token.symbol);
-
-  useEffect(() => {
-    setBroken(false);
-  }, [iconSrc]);
-
-  return (
-    <span className="tok-avatar" style={{ width: size, height: size }}>
-      {iconSrc && !broken ? (
-        <img
-          src={iconSrc}
-          alt={props.token.symbol}
-          width={size}
-          height={size}
-          loading="lazy"
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        <span className={`tok-monogram ${isEmoji ? "is-emoji" : ""}`}>{glyph}</span>
-      )}
-      <img src={ch.icon} alt={ch.short} className="tok-chain-dot" width={dotSize} height={dotSize} />
-    </span>
-  );
 }
 
 export function TokenFeedRail(props: {
@@ -212,19 +119,15 @@ export function TokenFeedRail(props: {
   const filtered = useMemo(() => {
     const q = trimmedQuery.toLowerCase();
     const list = props.catalog.filter((t) => {
-      if (!matchesBnbVenue(t, venueFilter)) return false;
-      if (!q) return true;
-      return (
-        t.symbol.toLowerCase().includes(q) ||
-        t.name.toLowerCase().includes(q) ||
-        t.address.toLowerCase().includes(q) ||
-        resolveExactDexName(t.chain, t.venue).toLowerCase().includes(q)
-      );
+      return matchesBnbVenue(t, venueFilter) && matchesTokenQuery(t, q);
     });
-    if (lookupToken && !list.some((t) => t.address.toLowerCase() === lookupToken.address.toLowerCase())) {
-      return [lookupToken, ...list];
+    if (
+      lookupToken && matchesBnbVenue(lookupToken, venueFilter) &&
+      !list.some((t) => t.address.toLowerCase() === lookupToken.address.toLowerCase())
+    ) {
+      list.unshift(lookupToken);
     }
-    return list;
+    return prioritizeCurves(list, venueFilter);
   }, [props.catalog, venueFilter, trimmedQuery, lookupToken]);
 
   return (
@@ -290,12 +193,6 @@ export function TokenFeedRail(props: {
             const active = key === props.selectedKey;
             const flash = props.tickFlash[key];
             const tri = formatTriPct(t.change24hPct);
-            const curvePct =
-              typeof t.bondingProgressPct === "number" &&
-              Number.isFinite(t.bondingProgressPct) &&
-              t.bondingProgressPct < 100
-                ? Math.max(0, Math.min(100, t.bondingProgressPct))
-                : null;
             const primaryMetric = t.mcapUsd && t.mcapUsd > 0
               ? { val: formatCompactUsd(t.mcapUsd), unit: "MC" }
               : { val: formatCompactUsd(t.vol24hUsd), unit: "VOL" };
@@ -312,21 +209,13 @@ export function TokenFeedRail(props: {
                   <div className="tok-meta">
                     <div className="tok-sym-row">
                       <span className="tok-sym">{t.symbol}</span>
+                      <ContractTail token={t} catalog={props.catalog} />
+                      <CurveChip token={t} />
                       {t.executable === false && <span className="tok-readonly-tag">Read-only</span>}
                     </div>
                     <div className="tok-price-sub num">
                       <span>{formatTokenPrice(t.priceUsd)}</span>
-                      {curvePct !== null && (
-                        <span className="tok-curve-chip" title="Four.meme bonding curve progress">
-                          {curvePct.toFixed(1)}% curve
-                        </span>
-                      )}
                     </div>
-                    {curvePct !== null && (
-                      <div className="tok-curve-bar" aria-label={`Bonding curve ${curvePct.toFixed(1)}%`}>
-                        <span className="tok-curve-fill" style={{ width: `${curvePct}%` }} />
-                      </div>
-                    )}
                   </div>
                 </div>
                 <div className="tok-right num">

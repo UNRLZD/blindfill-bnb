@@ -1,0 +1,359 @@
+import { ALLOWED_BNB_ROUTERS, BSC_CHAIN_ID } from "./constants";
+import { isValidEvmAddress } from "./format";
+import type { BnbPosition, ExecMode } from "./types";
+
+export const BNB_LEG_OVERHEAD_USD = 0.16;
+export const BNB_MAX_SAFE_OVERHEAD_USD = 0.28;
+export const SPREAD_BUFFER_RATE = 0.0035;
+export const MIN_STEALTH_SPLIT_USD = 0.8;
+export const MIN_STEALTH_SLICE_USD = 0.4;
+
+export const DEFAULT_BUY_SLIPPAGE_BPS = 300;
+export const DEFAULT_SELL_SLIPPAGE_BPS = 500;
+export const MIN_SLIPPAGE_BPS = 50;
+export const MAX_SLIPPAGE_BPS = 2500;
+export const SLIPPAGE_PRESETS_BPS = [100, 300, 500, 1000] as const;
+
+const MAX_NON_SWEEP_VALUE_WEI = 100_000_000_000_000n; // 0.0001 BNB
+const MAX_SWEEP_VALUE_WEI = 5_000_000_000_000_000_000n; // 5 BNB
+const MAX_BNB_SELL_STEPS = 5;
+
+export type ValidationResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+export interface EffectiveMaxBuyResult {
+  readonly effectiveMaxUsd: number;
+  readonly cappedByBalance: boolean;
+  readonly overheadEstimateUsd: number;
+}
+
+export interface EvmSellStepLike {
+  readonly stepId?: string;
+  readonly to: string;
+  readonly value: string;
+  readonly data?: string;
+}
+
+export function clampSlippageBps(bps: number, fallback = DEFAULT_BUY_SLIPPAGE_BPS): number {
+  if (!Number.isFinite(bps)) return fallback;
+  return Math.round(Math.min(MAX_SLIPPAGE_BPS, Math.max(MIN_SLIPPAGE_BPS, bps)));
+}
+
+export function formatSlippagePct(bps: number): string {
+  const pct = clampSlippageBps(bps) / 100;
+  return Number.isInteger(pct) ? `${pct}%` : `${Number(pct.toFixed(2))}%`;
+}
+
+export function computeEffectiveMaxBuyUsd(params: {
+  readonly maxSwapUsd: number;
+  readonly farUsdc: number | null;
+  readonly execMode: ExecMode;
+}): EffectiveMaxBuyResult {
+  const safeMaxSwap = Number.isFinite(params.maxSwapUsd) && params.maxSwapUsd > 0 ? params.maxSwapUsd : 0;
+  const legs = params.execMode === "split" ? 2 : 1;
+  const fixedLegOverhead = legs * BNB_LEG_OVERHEAD_USD;
+
+  if (params.farUsdc === null || !Number.isFinite(params.farUsdc)) {
+    return {
+      effectiveMaxUsd: safeMaxSwap,
+      cappedByBalance: false,
+      overheadEstimateUsd: Number((fixedLegOverhead + safeMaxSwap * SPREAD_BUFFER_RATE).toFixed(4)),
+    };
+  }
+
+  const rawMax = (params.farUsdc - fixedLegOverhead) / (1 + SPREAD_BUFFER_RATE);
+  const floored = Math.floor(Math.max(0, rawMax) * 100) / 100;
+  const effectiveMaxUsd = Math.min(safeMaxSwap, floored);
+  const cappedByBalance = effectiveMaxUsd < safeMaxSwap;
+
+  return {
+    effectiveMaxUsd,
+    cappedByBalance,
+    overheadEstimateUsd: Number((fixedLegOverhead + effectiveMaxUsd * SPREAD_BUFFER_RATE).toFixed(4)),
+  };
+}
+
+export function validateBuyRequest(params: {
+  readonly usdAmount: number;
+  readonly maxSwapUsd: number;
+  readonly farUsdc: number | null;
+  readonly execMode: ExecMode;
+}): ValidationResult {
+  const { usdAmount, maxSwapUsd, farUsdc, execMode } = params;
+  if (!Number.isFinite(usdAmount) || usdAmount <= 0) {
+    return { ok: false, reason: "Enter a positive USDC amount." };
+  }
+
+  const limits = computeEffectiveMaxBuyUsd({ maxSwapUsd, farUsdc, execMode });
+
+  if (execMode === "split" && usdAmount < MIN_STEALTH_SPLIT_USD) {
+    if (farUsdc !== null && Number.isFinite(farUsdc) && limits.effectiveMaxUsd < MIN_STEALTH_SPLIT_USD) {
+      const neededMin = MIN_STEALTH_SPLIT_USD * (1 + SPREAD_BUFFER_RATE) + 2 * BNB_LEG_OVERHEAD_USD;
+      return {
+        ok: false,
+        reason: `Not enough private USDC for Stealth Split: $${farUsdc.toFixed(2)} available (need ≈ $${neededMin.toFixed(2)} incl. refundable overhead). Try Direct mode.`,
+      };
+    }
+    return { ok: false, reason: "Stealth Split requires at least $0.80" };
+  }
+
+  if (farUsdc !== null && Number.isFinite(farUsdc) && usdAmount > limits.effectiveMaxUsd + 1e-9) {
+    if (limits.cappedByBalance) {
+      return {
+        ok: false,
+        reason: `Not enough private USDC: $${farUsdc.toFixed(2)} available (max $${limits.effectiveMaxUsd.toFixed(2)} incl. refundable BNB gas overhead)`,
+      };
+    }
+    return { ok: false, reason: `Max swap is $${maxSwapUsd.toFixed(2)} per order.` };
+  }
+
+  if (Number.isFinite(maxSwapUsd) && usdAmount > maxSwapUsd + 1e-9) {
+    return { ok: false, reason: `Max swap is $${maxSwapUsd.toFixed(2)} per order.` };
+  }
+
+  return { ok: true };
+}
+
+export type StealthSplitFitResult =
+  | { readonly ok: true; readonly maxSplits: number }
+  | { readonly ok: false; readonly reason: string; readonly neededUsd?: number };
+
+export function computeFittingStealthSplits(params: {
+  readonly totalUsd: number;
+  readonly availableUsdc?: number | null;
+}): StealthSplitFitResult {
+  if (!Number.isFinite(params.totalUsd) || params.totalUsd < MIN_STEALTH_SPLIT_USD) {
+    return {
+      ok: false,
+      reason: "Stealth Split needs at least $0.80 ($0.40 minimum per slice)",
+    };
+  }
+  const maxAllowedSplits = Math.min(3, Math.floor(params.totalUsd / MIN_STEALTH_SLICE_USD + 1e-9));
+  if (maxAllowedSplits < 2) {
+    return {
+      ok: false,
+      reason: "Stealth Split needs at least $0.80 ($0.40 minimum per slice)",
+    };
+  }
+
+  const avail = params.availableUsdc;
+  if (avail === null || avail === undefined || !Number.isFinite(avail)) {
+    return { ok: true, maxSplits: maxAllowedSplits };
+  }
+
+  for (let k = maxAllowedSplits; k >= 2; k--) {
+    const requiredUsd = params.totalUsd * (1 + SPREAD_BUFFER_RATE) + k * BNB_LEG_OVERHEAD_USD;
+    if (requiredUsd <= avail + 0.005) {
+      return { ok: true, maxSplits: k };
+    }
+  }
+
+  const neededTwo = params.totalUsd * (1 + SPREAD_BUFFER_RATE) + 2 * BNB_LEG_OVERHEAD_USD;
+  return {
+    ok: false,
+    neededUsd: neededTwo,
+    reason: `Not enough private USDC for 2-wallet Stealth Split ($${avail.toFixed(2)} available, need ≈ $${neededTwo.toFixed(2)} incl. refundable overhead). Try a smaller amount or Direct mode.`,
+  };
+}
+
+export function computeSellSliceRaw(
+  amountRaw: string,
+  pct: number,
+): {
+  readonly rawTotal: bigint;
+  readonly sellRaw: bigint;
+  readonly remainingRaw: bigint;
+  readonly effectivePct: number;
+  readonly isFull: boolean;
+} {
+  let rawTotal = 0n;
+  try {
+    rawTotal = BigInt(amountRaw || "0");
+  } catch {
+    rawTotal = 0n;
+  }
+  const safePct = Number.isFinite(pct) ? pct : 100;
+  const effectivePct = Math.max(1, Math.min(100, Math.round(safePct)));
+  if (rawTotal <= 0n) {
+    return { rawTotal: 0n, sellRaw: 0n, remainingRaw: 0n, effectivePct, isFull: true };
+  }
+  const sellRaw = effectivePct >= 100 ? rawTotal : (rawTotal * BigInt(effectivePct)) / 100n;
+  const remainingRaw = rawTotal - sellRaw;
+  const isFull = effectivePct >= 100 || remainingRaw <= 0n;
+  return { rawTotal, sellRaw, remainingRaw: isFull ? 0n : remainingRaw, effectivePct, isFull };
+}
+
+export function applySellFillToPosition(
+  pos: BnbPosition,
+  pct: number,
+  fill: {
+    readonly txHash: string;
+    readonly explorerUrl: string;
+    readonly settlementMs: number;
+    readonly creditedUsd?: number;
+  },
+): { readonly updated: BnbPosition; readonly isFull: boolean; readonly effectivePct: number } {
+  const { rawTotal, remainingRaw, effectivePct, isFull } = computeSellSliceRaw(pos.amountRaw, pct);
+  const addedCredited = Number.isFinite(fill.creditedUsd) ? (fill.creditedUsd ?? 0) : 0;
+  const prevCredited = pos.creditedUsd ?? 0;
+  const prevRealized = pos.realizedUsd ?? prevCredited;
+  const initialUsdSpent = pos.initialUsdSpent ?? pos.usdSpent;
+  const initialAmountRaw = pos.initialAmountRaw ?? pos.amountRaw;
+
+  if (isFull) {
+    return {
+      isFull: true,
+      effectivePct,
+      updated: {
+        ...pos,
+        initialUsdSpent,
+        initialAmountRaw,
+        amountRaw: "0",
+        usdSpent: initialUsdSpent,
+        sold: true,
+        sellTxHash: fill.txHash,
+        sellExplorerUrl: fill.explorerUrl,
+        sellMs: fill.settlementMs,
+        creditedUsd: prevCredited + addedCredited,
+        realizedUsd: prevRealized + addedCredited,
+      },
+    };
+  }
+
+  const keptRatio = rawTotal > 0n ? Number(remainingRaw) / Number(rawTotal) : Math.max(0, 1 - effectivePct / 100);
+  const remainingCostUsd = Math.max(0, pos.usdSpent * keptRatio);
+
+  return {
+    isFull: false,
+    effectivePct,
+    updated: {
+      ...pos,
+      initialUsdSpent,
+      initialAmountRaw,
+      amountRaw: remainingRaw.toString(),
+      usdSpent: remainingCostUsd,
+      sold: false,
+      sellTxHash: fill.txHash,
+      sellExplorerUrl: fill.explorerUrl,
+      sellMs: fill.settlementMs,
+      creditedUsd: prevCredited + addedCredited,
+      realizedUsd: prevRealized + addedCredited,
+    },
+  };
+}
+
+/**
+ * Verifies a BNB buy quote's total USDC cost stays within `min(requestedUsd, maxSwapUsd) + $0.28`.
+ * Allows ~$0.18 refundable BNB gas dust (0.00035 BNB) + spread/fee while blocking inflated quotes.
+ */
+export function validateBnbQuoteOverhead(
+  quotePayAmountUsd: number,
+  requestedUsd: number,
+  maxSwapUsd: number,
+): ValidationResult {
+  if (
+    !Number.isFinite(quotePayAmountUsd) ||
+    !Number.isFinite(requestedUsd) ||
+    !Number.isFinite(maxSwapUsd) ||
+    quotePayAmountUsd <= 0 ||
+    requestedUsd <= 0 ||
+    maxSwapUsd <= 0
+  ) {
+    return { ok: false, reason: "Quote contains invalid USD amounts." };
+  }
+  const safeBaseUsd = Math.min(requestedUsd, maxSwapUsd);
+  const maxSafePayUsd = safeBaseUsd + BNB_MAX_SAFE_OVERHEAD_USD;
+  if (quotePayAmountUsd > maxSafePayUsd + 1e-9) {
+    return {
+      ok: false,
+      reason: `Quote payAmount $${quotePayAmountUsd.toFixed(3)} exceeds safe BNB cap $${maxSafePayUsd.toFixed(3)}`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Strict non-custodial client-side guard executed before signing any BNB sell step locally:
+ * - solverChainAddress must match attested position solver address (if non-empty)
+ * - chainId must equal 56 (BSC Mainnet)
+ * - step count must be 1..5
+ * - sweep / sweep-bonus steps must target receivedSolverChainAddress with empty/`0x` data and <= 5 BNB
+ * - non-sweep steps must send <= 0.0001 BNB and target either tokenAddress or an allowlisted BNB router
+ */
+export function validateBnbSellSteps(params: {
+  readonly chainId: number;
+  readonly tokenAddress: string;
+  readonly expectedSolverChainAddress?: string;
+  readonly receivedSolverChainAddress?: string;
+  readonly steps: readonly EvmSellStepLike[];
+}): ValidationResult {
+  const expectedSolver = params.expectedSolverChainAddress?.trim().toLowerCase() ?? "";
+  const receivedSolver = params.receivedSolverChainAddress?.trim().toLowerCase() ?? "";
+
+  if (expectedSolver) {
+    if (!receivedSolver || receivedSolver !== expectedSolver) {
+      return {
+        ok: false,
+        reason: `Refusing BNB sell with solverChainAddress "${params.receivedSolverChainAddress ?? ""}" != attested position solver "${params.expectedSolverChainAddress}"`,
+      };
+    }
+  }
+
+  if (params.chainId !== BSC_CHAIN_ID) {
+    return { ok: false, reason: `Refusing BNB sell with unexpected chainId ${params.chainId} (expected 56)` };
+  }
+
+  if (!Array.isArray(params.steps) || params.steps.length === 0 || params.steps.length > MAX_BNB_SELL_STEPS) {
+    return {
+      ok: false,
+      reason: `Refusing BNB sell with unexpected step count ${Array.isArray(params.steps) ? params.steps.length : 0}`,
+    };
+  }
+
+  const tokenLower = params.tokenAddress.trim().toLowerCase();
+  if (!isValidEvmAddress(tokenLower)) {
+    return { ok: false, reason: `Refusing BNB sell for invalid token address ${params.tokenAddress}` };
+  }
+
+  for (const step of params.steps) {
+    let val: bigint;
+    try {
+      val = BigInt(step.value);
+    } catch {
+      return { ok: false, reason: `Refusing BNB sell step with invalid value "${step.value}"` };
+    }
+    if (val < 0n) {
+      return { ok: false, reason: `Refusing BNB sell step with negative value "${step.value}"` };
+    }
+
+    const targetLower = typeof step.to === "string" ? step.to.trim().toLowerCase() : "";
+    if (!isValidEvmAddress(targetLower)) {
+      return { ok: false, reason: `Refusing BNB sell step targeting invalid address "${step.to}"` };
+    }
+
+    const dataLower = (step.data ?? "0x").trim().toLowerCase();
+    const isSweep = step.stepId === "sweep" || step.stepId === "sweep-bonus";
+
+    if (isSweep) {
+      if (!isValidEvmAddress(receivedSolver) || targetLower !== receivedSolver) {
+        return { ok: false, reason: `Refusing unverified BNB sweep step to ${step.to}` };
+      }
+      if (dataLower !== "" && dataLower !== "0x") {
+        return { ok: false, reason: "Refusing BNB sweep step containing calldata" };
+      }
+      if (val > MAX_SWEEP_VALUE_WEI) {
+        return { ok: false, reason: `Refusing BNB sweep step exceeding 5 BNB limit (${step.value})` };
+      }
+      continue;
+    }
+
+    if (val > MAX_NON_SWEEP_VALUE_WEI) {
+      return { ok: false, reason: `Refusing BNB sell step with unexpectedly large value ${step.value}` };
+    }
+
+    if (targetLower !== tokenLower && !ALLOWED_BNB_ROUTERS.has(targetLower)) {
+      return { ok: false, reason: `Refusing BNB sell step targeting unallowlisted contract ${step.to}` };
+    }
+  }
+
+  return { ok: true };
+}

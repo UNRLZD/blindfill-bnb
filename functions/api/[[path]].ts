@@ -1,0 +1,198 @@
+const UPSTREAM_ORIGIN = "https://solver.unrealized.trade";
+const MAX_POST_BODY_BYTES = 262_144;
+
+const ALLOWED_GET_PATHS: ReadonlySet<string> = new Set([
+  "/healthz",
+  "/v1/attestation",
+  "/v1/tokens",
+  "/v1/candles",
+  "/v1/tickers",
+  "/v1/token-insights",
+  "/v1/stream",
+  "/v1/logo-proxy",
+  "/v1/rail/v0/status",
+  // Required by @unrlzd/blindfill ConfidentialIntentsRail.getPrivateBalance (GET /v0/account/balances)
+  "/v1/rail/v0/account/balances",
+]);
+
+const ALLOWED_POST_PATHS: ReadonlySet<string> = new Set([
+  "/v1/demo/login",
+  "/v1/beta/challenge",
+  "/v1/beta/verify",
+  "/v1/quote",
+  "/v1/fill",
+  "/v1/sell-prepare",
+  "/v1/sell-submit",
+  "/v1/rpc-proxy/bnb",
+  "/v1/rail/v0/auth/authenticate",
+  "/v1/rail/v0/account/balances",
+  "/v1/rail/v0/quote",
+  "/v1/rail/v0/generate-intent",
+  "/v1/rail/v0/submit-intent",
+]);
+
+const FORWARDED_REQUEST_HEADERS: readonly string[] = [
+  "content-type",
+  "authorization",
+  "x-demo-token",
+  "x-beta-token",
+  "accept",
+  "last-event-id",
+];
+
+const FORWARDED_RESPONSE_HEADERS: readonly string[] = [
+  "content-type",
+  "cache-control",
+  "x-content-type-options",
+  "content-security-policy",
+  "etag",
+  "retry-after",
+];
+
+const UNSAFE_PATH_RE = /[\u0000-\u001f\u007f\s\\%?#]/;
+
+export interface PagesFunctionContext {
+  readonly request: Request;
+  readonly params?: Readonly<Record<string, string | string[] | undefined>>;
+}
+
+function isCleanPathSyntax(path: string): boolean {
+  if (!path || !path.startsWith("/")) return false;
+  if (UNSAFE_PATH_RE.test(path)) return false;
+  if (path.includes("..") || path.includes("//")) return false;
+  try {
+    if (decodeURIComponent(path) !== path) return false;
+  } catch {
+    return false;
+  }
+  const segments = path.split("/");
+  for (const seg of segments) {
+    if (seg === "." || seg === "..") return false;
+  }
+  return true;
+}
+
+/**
+ * Pure allowlist gate for Cloudflare Pages `/api/*` -> `solver.unrealized.trade/*` proxy.
+ * Blocks admin routes, demo pause, non-BNB RPC proxies, unsupported HTTP methods,
+ * path traversals, and encoded slashes fail-closed.
+ */
+export function isAllowedProxyRequest(method: string, normalizedPath: string): boolean {
+  if (typeof method !== "string" || typeof normalizedPath !== "string") return false;
+  if (!isCleanPathSyntax(normalizedPath)) return false;
+
+  const upper = method.toUpperCase();
+  if (upper === "GET") return ALLOWED_GET_PATHS.has(normalizedPath);
+  if (upper === "POST") return ALLOWED_POST_PATHS.has(normalizedPath);
+  return false;
+}
+
+function extractRawUpstreamTarget(rawUrl: string): { path: string; search: string } | null {
+  if (typeof rawUrl !== "string") return null;
+  const match = /^https?:\/\/[^/?#]+(\/[^?#]*)(\?[^#]*)?(?:#.*)?$/i.exec(rawUrl);
+  if (!match) return null;
+  const rawPathname = match[1] ?? "";
+  const rawSearch = match[2] ?? "";
+  if (!rawPathname.startsWith("/api/")) return null;
+  const upstreamPath = rawPathname.slice("/api".length);
+  if (!isCleanPathSyntax(upstreamPath)) return null;
+  return { path: upstreamPath, search: rawSearch };
+}
+
+function jsonError(status: number, error: string): Response {
+  return new Response(JSON.stringify({ error }), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+function buildUpstreamHeaders(incoming: Headers): Headers {
+  const out = new Headers();
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const val = incoming.get(name);
+    if (val !== null && val !== "") {
+      out.set(name, val);
+    }
+  }
+  const cfIp = incoming.get("cf-connecting-ip")?.trim();
+  if (cfIp) {
+    out.set("x-forwarded-for", cfIp);
+  }
+  return out;
+}
+
+export async function onRequest(context: PagesFunctionContext): Promise<Response> {
+  const { request } = context;
+  const method = request.method.toUpperCase();
+  const target = extractRawUpstreamTarget(request.url);
+  if (!target || !isAllowedProxyRequest(method, target.path)) {
+    return jsonError(403, "Forbidden");
+  }
+
+  let body: ArrayBuffer | undefined;
+  if (method === "POST") {
+    const declaredLen = request.headers.get("content-length");
+    if (declaredLen !== null) {
+      const parsedLen = Number(declaredLen);
+      if (!Number.isFinite(parsedLen) || parsedLen < 0 || parsedLen > MAX_POST_BODY_BYTES) {
+        return jsonError(413, "Payload too large");
+      }
+    }
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength > MAX_POST_BODY_BYTES) {
+      return jsonError(413, "Payload too large");
+    }
+    if (buf.byteLength > 0) {
+      body = buf;
+    }
+  }
+
+  const upstreamUrl = `${UPSTREAM_ORIGIN}${target.path}${target.search}`;
+  const upstreamHeaders = buildUpstreamHeaders(request.headers);
+
+  let upstreamRes: Response;
+  try {
+    upstreamRes = await fetch(upstreamUrl, {
+      method,
+      headers: upstreamHeaders,
+      body,
+      redirect: "manual",
+    });
+  } catch {
+    return jsonError(502, "Upstream solver unreachable");
+  }
+
+  const outHeaders = new Headers();
+  for (const name of FORWARDED_RESPONSE_HEADERS) {
+    const val = upstreamRes.headers.get(name);
+    if (val !== null && val !== "") {
+      outHeaders.set(name, val);
+    }
+  }
+  outHeaders.set("x-content-type-options", "nosniff");
+
+  if (target.path === "/v1/stream") {
+    if (!outHeaders.has("content-type")) {
+      outHeaders.set("content-type", "text/event-stream; charset=utf-8");
+    }
+    outHeaders.set("cache-control", "no-cache, no-transform");
+    outHeaders.set("x-accel-buffering", "no");
+    return new Response(upstreamRes.body, {
+      status: upstreamRes.status,
+      headers: outHeaders,
+    });
+  }
+
+  if (target.path !== "/v1/logo-proxy" && !outHeaders.has("cache-control")) {
+    outHeaders.set("cache-control", "no-store");
+  }
+
+  return new Response(upstreamRes.body, {
+    status: upstreamRes.status,
+    headers: outHeaders,
+  });
+}

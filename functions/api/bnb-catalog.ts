@@ -223,11 +223,11 @@ async function fetchDexScreenerBatch(
   maxItems: number,
 ): Promise<EnrichedBnbToken[]> {
   if (addresses.length === 0) return [];
-  const ds = await safeFetchJson<ReadonlyArray<DexScreenerPair> | { pairs?: ReadonlyArray<DexScreenerPair> }>(
+  const ds = await safeFetchJson<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
     `${DEXSCREENER_BSC_TOKENS_URL}/${addresses.slice(0, 30).join(",")}`,
     4_500,
   );
-  const pairs = Array.isArray(ds) ? ds : (ds?.pairs ?? []);
+  const pairs: readonly DexScreenerPair[] = Array.isArray(ds) ? ds : (ds?.pairs ?? []);
   if (pairs.length === 0) return [];
 
   const best = new Map<string, DexScreenerPair>();
@@ -307,11 +307,11 @@ async function enrichMissingIcons(tokens: EnrichedBnbToken[]): Promise<EnrichedB
 
   // 1. Batch DexScreener icon lookup for all missing tokens (1 HTTP call)
   const addrs = missing.map((t) => t.address).slice(0, 30);
-  const ds = await safeFetchJson<ReadonlyArray<DexScreenerPair> | { pairs?: ReadonlyArray<DexScreenerPair> }>(
+  const ds = await safeFetchJson<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
     `${DEXSCREENER_BSC_TOKENS_URL}/${addrs.join(",")}`,
     3_500,
   );
-  const dsPairs = Array.isArray(ds) ? ds : (ds?.pairs ?? []);
+  const dsPairs: readonly DexScreenerPair[] = Array.isArray(ds) ? ds : (ds?.pairs ?? []);
   for (const p of dsPairs) {
     if (p.chainId !== "bsc") continue;
     const addr = p.baseToken?.address?.trim().toLowerCase();

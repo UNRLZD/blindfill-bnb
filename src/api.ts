@@ -779,23 +779,97 @@ async function fetchBrowserBscInsights(
   }
 }
 
+async function fetchBrowserBscTrades(
+  address: string,
+  signal?: AbortSignal,
+): Promise<TokenRecentTrade[]> {
+  if (!/^0x[0-9a-f]{40}$/i.test(address)) return [];
+  try {
+    const poolsRes = await fetch(
+      `https://api.geckoterminal.com/api/v2/networks/bsc/tokens/${encodeURIComponent(address.toLowerCase())}/pools?page=1`,
+      { headers: { accept: "application/json" }, signal },
+    );
+    if (!poolsRes.ok) return [];
+    const poolsJson = (await poolsRes.json()) as { data?: Array<{ attributes?: { address?: string } }> };
+    const poolAddr = poolsJson?.data?.[0]?.attributes?.address?.trim();
+    if (!poolAddr || !/^0x[0-9a-f]{40}$/i.test(poolAddr)) return [];
+    const tradesRes = await fetch(
+      `https://api.geckoterminal.com/api/v2/networks/bsc/pools/${encodeURIComponent(poolAddr)}/trades?trade_volume_in_usd_greater_than=0`,
+      { headers: { accept: "application/json" }, signal },
+    );
+    if (!tradesRes.ok) return [];
+    const j = (await tradesRes.json()) as {
+      data?: Array<{
+        id?: string;
+        attributes?: {
+          kind?: string;
+          volume_in_usd?: string;
+          from_token_amount?: string;
+          to_token_amount?: string;
+          price_from_in_usd?: string;
+          price_to_in_usd?: string;
+          tx_hash?: string;
+          tx_from_address?: string;
+          block_timestamp?: string;
+        };
+      }>;
+    };
+    const out: TokenRecentTrade[] = [];
+    for (const item of (j.data ?? []).slice(0, 40)) {
+      const a = item.attributes;
+      if (!a) continue;
+      const side: "buy" | "sell" = a.kind === "sell" ? "sell" : "buy";
+      const amountUsd = Number(a.volume_in_usd ?? 0);
+      const priceUsd = Number(side === "buy" ? (a.price_to_in_usd ?? a.price_from_in_usd ?? 0) : (a.price_from_in_usd ?? a.price_to_in_usd ?? 0));
+      const rawAmt = Number(side === "buy" ? (a.to_token_amount ?? 0) : (a.from_token_amount ?? 0));
+      const tokenAmount = rawAmt > 0 ? rawAmt : (priceUsd > 0 ? amountUsd / priceUsd : 0);
+      const timeMs = a.block_timestamp ? Date.parse(a.block_timestamp) : Date.now();
+      if (!Number.isFinite(amountUsd) || amountUsd <= 0 || !Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+      const txHash = a.tx_hash?.trim() ?? "";
+      out.push({
+        id: item.id ?? (txHash ? `${txHash}-${side}` : `gt-${timeMs}-${out.length}`),
+        side,
+        priceUsd,
+        amountUsd,
+        tokenAmount: Number.isFinite(tokenAmount) && tokenAmount > 0 ? tokenAmount : 0,
+        maker: a.tx_from_address?.trim() ?? "",
+        timeMs: Number.isFinite(timeMs) ? timeMs : Date.now(),
+        txUrl: txHash ? `https://bscscan.com/tx/${txHash}` : undefined,
+      });
+    }
+    out.sort((a, b) => b.timeMs - a.timeMs);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchTokenInsights(
   chain: ChainId,
   address: string,
   signal?: AbortSignal,
 ): Promise<TokenInsightsResponse | null> {
+  let result: TokenInsightsResponse | null = null;
   try {
     const url = `${SOLVER_URL}/v1/token-insights?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}`;
     const r = await fetch(url, { signal });
     if (r.ok) {
       const j: unknown = await r.json();
-      const parsed = normalizeTokenInsights(j);
-      if (parsed) return parsed;
+      result = normalizeTokenInsights(j);
     }
   } catch {
     // A network error or invalid JSON can also leave the solver without insights.
   }
-  return chain === "bnb" && !signal?.aborted ? fetchBrowserBscInsights(address, signal) : null;
+  if (!result && chain === "bnb" && !signal?.aborted) {
+    result = await fetchBrowserBscInsights(address, signal);
+  }
+  if (result && result.recentTrades.length === 0 && chain === "bnb" && !signal?.aborted) {
+    const liveTrades = await fetchBrowserBscTrades(address, signal);
+    if (liveTrades.length > 0) {
+      return { ...result, recentTrades: liveTrades };
+    }
+  }
+  return result;
 }
 
 export async function fetchTickers(signal?: AbortSignal): Promise<TickerQuote[]> {
@@ -916,7 +990,7 @@ export function resolveDemoLoginSession(
     (respFarId && respFarId !== localSeed.farAccountId)
   ) {
     throw new Error(
-      "This invite code is already linked to a different browser session. Open it in the browser where you first redeemed it.",
+      "This invite code is already linked to a different browser session (each browser/site needs its own unused code).",
     );
   }
   return {
@@ -1055,7 +1129,98 @@ function mergeCatalogTokens(base: readonly CatalogToken[], extra: readonly Catal
       byAddr.set(key, { ...cur, icon: e.icon });
     }
   }
-  return Array.from(byAddr.values()).slice(0, 36);
+  return Array.from(byAddr.values()).slice(0, 96);
+}
+
+const BROWSER_EXCLUDED_SYMBOLS = new Set(["WBNB", "BNB", "USDT", "USDC", "BUSD", "USD1", "FDUSD", "WETH", "ETH", "BTCB"]);
+
+async function fetchBrowserGeckoBscPools(): Promise<CatalogToken[]> {
+  const endpoints = [
+    "https://api.geckoterminal.com/api/v2/networks/bsc/trending_pools?include=base_token&page=1",
+    "https://api.geckoterminal.com/api/v2/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
+    "https://api.geckoterminal.com/api/v2/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=2",
+    "https://api.geckoterminal.com/api/v2/networks/bsc/dexes/four-meme/pools?include=base_token&page=1",
+  ];
+  const pages = await Promise.all(
+    endpoints.map((u) =>
+      fetch(u, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ),
+  );
+  const out: CatalogToken[] = [];
+  const seen = new Set<string>();
+  for (const j of pages) {
+    if (!j || typeof j !== "object") continue;
+    const rec = j as {
+      data?: Array<{
+        attributes?: {
+          base_token_price_usd?: string;
+          reserve_in_usd?: string;
+          fdv_usd?: string;
+          market_cap_usd?: string | null;
+          volume_usd?: { h24?: string };
+          price_change_percentage?: { m5?: string; h24?: string };
+        };
+        relationships?: { base_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
+      }>;
+      included?: Array<{
+        id?: string;
+        type?: string;
+        attributes?: { address?: string; name?: string; symbol?: string; decimals?: number; image_url?: string | null };
+      }>;
+    };
+    const tokMap = new Map<string, { address: string; symbol: string; name: string; decimals: number; icon?: string }>();
+    for (const inc of rec.included ?? []) {
+      if (inc.type !== "token" || !inc.id || !inc.attributes?.address) continue;
+      const addr = inc.attributes.address.trim().toLowerCase();
+      if (!/^0x[0-9a-f]{40}$/i.test(addr)) continue;
+      const rawImg = inc.attributes.image_url?.trim();
+      const icon = rawImg && rawImg.startsWith("https://") && !rawImg.includes("missing.png") ? rawImg : undefined;
+      tokMap.set(inc.id, {
+        address: addr,
+        symbol: inc.attributes.symbol?.trim() || "TOKEN",
+        name: inc.attributes.name?.trim() || inc.attributes.symbol?.trim() || "Token",
+        decimals: typeof inc.attributes.decimals === "number" ? inc.attributes.decimals : 18,
+        icon,
+      });
+    }
+    for (const pool of rec.data ?? []) {
+      const baseId = pool.relationships?.base_token?.data?.id;
+      if (!baseId) continue;
+      const tok = tokMap.get(baseId);
+      if (!tok || seen.has(tok.address)) continue;
+      if (BROWSER_EXCLUDED_SYMBOLS.has(tok.symbol.toUpperCase())) continue;
+      const priceUsd = Number(pool.attributes?.base_token_price_usd ?? 0);
+      const liquidityUsd = Number(pool.attributes?.reserve_in_usd ?? 0);
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(liquidityUsd) || liquidityUsd < 2_000) continue;
+      const dexId = (pool.relationships?.dex?.data?.id ?? "").toLowerCase();
+      const venue = dexId.includes("four")
+        ? "Four.meme"
+        : VERIFIED_FLAP_ADDR_SET.has(tok.address)
+          ? "Flap"
+          : "PancakeSwap";
+      seen.add(tok.address);
+      out.push({
+        chain: "bnb",
+        address: tok.address,
+        symbol: tok.symbol,
+        name: tok.name,
+        decimals: tok.decimals,
+        priceUsd,
+        liquidityUsd,
+        vol24hUsd: Number(pool.attributes?.volume_usd?.h24 ?? 0),
+        mcapUsd: Number(pool.attributes?.market_cap_usd ?? pool.attributes?.fdv_usd ?? 0),
+        change5mPct: Number(pool.attributes?.price_change_percentage?.m5 ?? 0),
+        change24hPct: Number(pool.attributes?.price_change_percentage?.h24 ?? 0),
+        icon: tok.icon,
+        venue,
+        verifiedPool: venue === "Four.meme" || venue === "Flap",
+        executable: true,
+      });
+    }
+  }
+  return out;
 }
 
 async function enrichMissingFourMemeIconsBrowser(tokens: readonly CatalogToken[]): Promise<CatalogToken[]> {
@@ -1113,10 +1278,14 @@ export async function fetchCatalog(): Promise<CatalogToken[]> {
       .map((t) => ({ ...t, executable: t.executable ?? true }));
   }
   const hasFlap = rows.some((t) => t.venue === "Flap");
-  if (rows.length < 22 || !hasFlap) {
-    const browserSeeds = await fetchBrowserSeedTokens();
-    if (browserSeeds.length > 0) {
-      rows = mergeCatalogTokens(rows, browserSeeds);
+  if (rows.length < 65 || !hasFlap) {
+    const [browserSeeds, geckoBsc] = await Promise.all([
+      fetchBrowserSeedTokens(),
+      rows.length < 65 ? fetchBrowserGeckoBscPools() : Promise.resolve([]),
+    ]);
+    const extra = [...browserSeeds, ...geckoBsc];
+    if (extra.length > 0) {
+      rows = mergeCatalogTokens(rows, extra);
     }
   }
   return enrichMissingFourMemeIconsBrowser(rows);

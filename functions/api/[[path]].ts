@@ -1,3 +1,5 @@
+import { fetchGeckoCandles, fetchGeckoTrades, type GeckoEnv } from "./_gecko";
+
 const UPSTREAM_ORIGIN = "https://solver.unrealized.trade";
 const MAX_POST_BODY_BYTES = 262_144;
 
@@ -69,91 +71,62 @@ const ALLOWED_BNB_RPC_METHODS: ReadonlySet<string> = new Set([
 ]);
 const EVM_ADDR_RE = /^0x[0-9a-f]{40}$/i;
 
-const GECKO_TF_MAP: Readonly<Record<string, { path: string; aggregate: number }>> = {
-  "1m": { path: "minute", aggregate: 1 },
-  "5m": { path: "minute", aggregate: 5 },
-  "15m": { path: "minute", aggregate: 15 },
-  "1H": { path: "hour", aggregate: 1 },
-  "4H": { path: "hour", aggregate: 4 },
-  "1D": { path: "day", aggregate: 1 },
-};
-
-async function fetchBscFallbackCandles(address: string, tf: string): Promise<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>> {
+async function fetchBscFallbackCandles(
+  address: string,
+  tf: string,
+  env?: GeckoEnv,
+): Promise<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>> {
   if (!EVM_ADDR_RE.test(address)) return [];
-  const spec = GECKO_TF_MAP[tf] ?? GECKO_TF_MAP["5m"]!;
-  try {
-    const poolsRes = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/bsc/tokens/${encodeURIComponent(address.toLowerCase())}/pools?page=1`,
-      { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4_000) },
-    );
-    if (!poolsRes.ok) return [];
-    const poolsJson = (await poolsRes.json()) as { data?: Array<{ attributes?: { address?: string } }> };
-    const poolAddr = poolsJson?.data?.[0]?.attributes?.address;
-    if (!poolAddr || !EVM_ADDR_RE.test(poolAddr)) return [];
-    const ohlcvRes = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/bsc/pools/${encodeURIComponent(poolAddr)}/ohlcv/${spec.path}?aggregate=${spec.aggregate}&limit=150`,
-      { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4_000) },
-    );
-    if (!ohlcvRes.ok) return [];
-    const ohlcvJson = (await ohlcvRes.json()) as { data?: { attributes?: { ohlcv_list?: number[][] } } };
-    const list = ohlcvJson?.data?.attributes?.ohlcv_list ?? [];
-    const out: Array<{ t: number; o: number; h: number; l: number; c: number; v: number }> = [];
-    for (const row of list) {
-      if (!Array.isArray(row) || row.length < 6) continue;
-      const [t, o, h, l, c, v] = row;
-      if (
-        typeof t === "number" && typeof o === "number" && typeof h === "number" &&
-        typeof l === "number" && typeof c === "number" && o > 0 && h > 0 && l > 0 && c > 0
-      ) {
-        out.push({ t, o, h, l, c, v: typeof v === "number" && v >= 0 ? v : 0 });
-      }
-    }
-    out.sort((a, b) => a.t - b.t);
-    return out;
-  } catch {
-    return [];
-  }
+  return fetchGeckoCandles("bsc", address, tf, env);
 }
 
-async function fetchBscFallbackInsights(address: string): Promise<Record<string, unknown> | null> {
+async function fetchBscFallbackInsights(address: string, env?: GeckoEnv): Promise<Record<string, unknown> | null> {
   if (!EVM_ADDR_RE.test(address)) return null;
   try {
-    const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(4_000),
-    });
-    if (!r.ok) return null;
-    const j = (await r.json()) as {
-      pairs?: Array<{
-        chainId?: string;
-        liquidity?: { usd?: number };
-        volume?: { h24?: number };
-        txns?: { h24?: { buys?: number; sells?: number } };
-        priceChange?: { m5?: number; h1?: number; h6?: number; h24?: number };
-        pairCreatedAt?: number;
-        info?: { websites?: Array<{ url?: string }>; socials?: Array<{ type?: string; url?: string }> };
-      }>;
-    };
-    const bscPairs = (j.pairs ?? []).filter((p) => p.chainId === "bsc");
-    if (bscPairs.length === 0) return null;
+    const [r, recentTrades] = await Promise.all([
+      fetch(`https://api.dexscreener.com/tokens/v1/bsc/${encodeURIComponent(address)}`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(4_000),
+      }).catch(() => null),
+      fetchGeckoTrades("bsc", address, env, 40),
+    ]);
+    let bscPairs: Array<{
+      chainId?: string;
+      liquidity?: { usd?: number };
+      volume?: { h24?: number };
+      txns?: { h24?: { buys?: number; sells?: number } };
+      priceChange?: { m5?: number; h1?: number; h6?: number; h24?: number };
+      pairCreatedAt?: number;
+      info?: { websites?: Array<{ url?: string }>; socials?: Array<{ type?: string; url?: string }> };
+    }> = [];
+    if (r?.ok) {
+      const raw = (await r.json()) as unknown;
+      const list = Array.isArray(raw)
+        ? raw
+        : raw && typeof raw === "object" && Array.isArray((raw as { pairs?: unknown }).pairs)
+          ? (raw as { pairs: unknown[] }).pairs
+          : [];
+      bscPairs = (list as typeof bscPairs).filter((p) => p.chainId === "bsc");
+    }
+    if (bscPairs.length === 0 && recentTrades.length === 0) return null;
     bscPairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
-    const top = bscPairs[0]!;
-    const buys = Number(top.txns?.h24?.buys ?? 0);
-    const sells = Number(top.txns?.h24?.sells ?? 0);
-    const vol24 = Number(top.volume?.h24 ?? 0);
+    const top = bscPairs[0];
+    const buys = Number(top?.txns?.h24?.buys ?? 0);
+    const sells = Number(top?.txns?.h24?.sells ?? 0);
+    const vol24 = Number(top?.volume?.h24 ?? 0);
     const totalTx = buys + sells;
     const buyVolUsd = totalTx > 0 ? (vol24 * buys) / totalTx : vol24 / 2;
     const sellVolUsd = Math.max(0, vol24 - buyVolUsd);
-    const website = top.info?.websites?.[0]?.url ?? null;
-    const twitter = top.info?.socials?.find((s) => s.type === "twitter")?.url ?? null;
-    const telegram = top.info?.socials?.find((s) => s.type === "telegram")?.url ?? null;
+    const website = top?.info?.websites?.[0]?.url ?? null;
+    const twitter = top?.info?.socials?.find((s) => s.type === "twitter")?.url ?? null;
+    const telegram = top?.info?.socials?.find((s) => s.type === "telegram")?.url ?? null;
     return {
       insights: {
         changes: {
-          m5: typeof top.priceChange?.m5 === "number" ? top.priceChange.m5 : null,
-          h1: typeof top.priceChange?.h1 === "number" ? top.priceChange.h1 : null,
-          h4: typeof top.priceChange?.h6 === "number" ? top.priceChange.h6 : null,
-          h24: typeof top.priceChange?.h24 === "number" ? top.priceChange.h24 : null,
+          m5: typeof top?.priceChange?.m5 === "number" ? top.priceChange.m5 : null,
+          h1: typeof top?.priceChange?.h1 === "number" ? top.priceChange.h1 : null,
+          h4: null,
+          h24: typeof top?.priceChange?.h24 === "number" ? top.priceChange.h24 : null,
         },
         activity24h: { buys, sells, buyVolUsd, sellVolUsd, buyers: 0, sellers: 0 },
         security: { passedCount: 0, watchCount: 0, checks: [] },
@@ -163,9 +136,9 @@ async function fetchBscFallbackInsights(address: string): Promise<Record<string,
           telegram,
           explorerUrl: `https://bscscan.com/token/${address}`,
         },
-        recentTrades: [],
+        recentTrades,
         holders: null,
-        createdAtMs: typeof top.pairCreatedAt === "number" ? top.pairCreatedAt : null,
+        createdAtMs: typeof top?.pairCreatedAt === "number" ? top.pairCreatedAt : null,
       },
     };
   } catch {
@@ -176,6 +149,7 @@ async function fetchBscFallbackInsights(address: string): Promise<Record<string,
 export interface PagesFunctionContext {
   readonly request: Request;
   readonly params?: Readonly<Record<string, string | string[] | undefined>>;
+  readonly env?: GeckoEnv;
 }
 
 function isCleanPathSyntax(path: string): boolean {
@@ -431,7 +405,7 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
         }
       }
       if (needFallback) {
-        const fallbackBars = await fetchBscFallbackCandles(addr, tf);
+        const fallbackBars = await fetchBscFallbackCandles(addr, tf, context.env);
         return new Response(JSON.stringify({ candles: fallbackBars }), {
           status: 200,
           headers: {
@@ -446,21 +420,40 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     }
   }
 
-  if (method === "GET" && target.path === "/v1/token-insights" && upstreamRes.status === 404) {
+  if (method === "GET" && target.path === "/v1/token-insights") {
     const qs = new URLSearchParams(target.search.replace(/^\?/, ""));
     const chain = (qs.get("chain") ?? "").toLowerCase();
     const addr = qs.get("address")?.trim() ?? "";
     if (chain === "bnb" && EVM_ADDR_RE.test(addr)) {
-      const fallbackInsights = await fetchBscFallbackInsights(addr);
-      return new Response(JSON.stringify(fallbackInsights ?? { insights: null }), {
-        status: 200,
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-          "cache-control": fallbackInsights ? "public, max-age=20" : "no-store",
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; sandbox",
-        },
-      });
+      if (upstreamRes.status === 404 || !upstreamRes.ok) {
+        const fallbackInsights = await fetchBscFallbackInsights(addr, context.env);
+        return new Response(JSON.stringify(fallbackInsights ?? { insights: null }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": fallbackInsights ? "public, max-age=20" : "no-store",
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'; sandbox",
+          },
+        });
+      }
+      // Solver returned 200: if recentTrades is empty (common on expanded BSC tokens like PIEVERSE), enrich live swaps
+      const rawText = await upstreamRes.text();
+      try {
+        const parsed = JSON.parse(rawText) as { insights?: Record<string, unknown> | null; recentTrades?: unknown[] };
+        const rec = parsed.insights && typeof parsed.insights === "object" ? parsed.insights : parsed;
+        const trades = Array.isArray(rec?.recentTrades) ? rec.recentTrades : [];
+        if (rec && trades.length === 0) {
+          const liveTrades = await fetchGeckoTrades("bsc", addr, context.env, 40);
+          if (liveTrades.length > 0) {
+            (rec as Record<string, unknown>).recentTrades = liveTrades;
+            return new Response(JSON.stringify(parsed), { status: 200, headers: outHeaders });
+          }
+        }
+      } catch {
+        // Fall through with original text
+      }
+      return new Response(rawText, { status: upstreamRes.status, headers: outHeaders });
     }
   }
 

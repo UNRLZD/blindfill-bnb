@@ -50,12 +50,10 @@ Phala Cloud Intel TDX Enclave (App ID 61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
 
 The live solver runs on Phala Cloud Intel TDX (`--no-dev-os`, `--no-public-logs`). Anyone can inspect the hardware quote at `https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d`.
 
-- **Pinned values checked in `src/api.ts` (`evaluateLiveAttestation`) and tested in `tests/attestation.test.ts`:**
+- **Pinned values checked in `src/lib/constants.ts` / `src/api.ts` (`evaluateLiveAttestation`) and tested in `tests/attestation.test.ts`:**
   - `App ID`: `61efc8efa1af05aded750b9ad0f7ca27e4601a3d`
   - `MRTD`: `2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70`
-  - `composeHash`: `1379f55a28a24ee8cc1c1346c9edf0a89ad978ec05e2ffd46a923305319319f1`
-  - `RTMR3`: `aa5d54421835d9cb67c43ecc85df2dbcd9189a590b0d4578b9ad4b66a0c6be04ed0af80239c4f94b35ca7bcbfaf6b7ad`
-  - `GHCR digest`: `ghcr.io/unrlzd/blindfill-solver@sha256:8a9472c411f5c0c98714571b75c9b4e3e45ff480d5f5979d9dc3c75d83010cc2`
+  - Active `composeHash`, `RTMR3`, and immutable GHCR digest are pinned in [`src/lib/constants.ts`](src/lib/constants.ts) and tracked in [`UNRLZD/blindfill/deploy/phala/enclave-pin.json`](https://github.com/UNRLZD/blindfill/blob/main/deploy/phala/enclave-pin.json).
 - **Certificate binding.** `DstackAttestationProvider` hashes `tlsPubkeySha256 || solverFarId || canonicalChainAddrs` into Intel TDX DCAP Quote v4 `report_data` (`5,010` bytes live).
 - **What the browser checks vs what Phala Trust Center checks.** In the browser, `@unrlzd/blindfill` checks that `mode === "phase2-intel-tdx"`, the pinned `MRTD`, `composeHash`, and `RTMR3` match, and `report_data` matches the enclave keys. Because Cloudflare Pages terminates HTTPS before forwarding to the enclave, full Intel DCAP certificate-chain verification happens on Phala Trust Center (or via a Node/CLI DCAP verifier). We label this directly in the UI rather than pretending the browser verifies the full DCAP chain.
 - Local or non-TEE hosts report `mode: "phase1-non-tee"` and `teeVerified: false`.

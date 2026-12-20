@@ -111,7 +111,7 @@ describe("UNRLZD BlindFill BNB UI", () => {
       scope: "verify",
       inviteCode: "BNB-JUDGE-01",
     });
-    expect(cliVerify).toContain("@unrlzd/blindfill@0.2.0");
+    expect(cliVerify).toContain("@unrlzd/blindfill@latest");
     expect(cliVerify).toContain("--chain=bnb");
     expect(cliVerify).toContain("--dry --json");
 

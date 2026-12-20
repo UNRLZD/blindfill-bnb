@@ -27,17 +27,17 @@ import {
   VERIFIED_FLAP_ADDR_SET,
   VERIFIED_PCS_MEME_ADDRS,
 } from "./lib/bnbCatalogSeeds.js";
+import {
+  PINNED_TDX_COMPOSE_HASH,
+  PINNED_TDX_MRTD,
+  PINNED_TDX_RTMR3,
+} from "./lib/constants.js";
 import { validateBnbQuoteOverhead, validateBnbSellSteps } from "./lib/limits.js";
 import type { AuthSession } from "./lib/types.js";
 import { formatUserError } from "./lib/formatError.js";
 
+export { PINNED_TDX_COMPOSE_HASH, PINNED_TDX_MRTD, PINNED_TDX_RTMR3 };
 export const DEFAULT_SOLVER_URL = "/api";
-export const PINNED_TDX_MRTD =
-  "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70";
-export const PINNED_TDX_COMPOSE_HASH =
-  "1379f55a28a24ee8cc1c1346c9edf0a89ad978ec05e2ffd46a923305319319f1";
-export const PINNED_TDX_RTMR3 =
-  "aa5d54421835d9cb67c43ecc85df2dbcd9189a590b0d4578b9ad4b66a0c6be04ed0af80239c4f94b35ca7bcbfaf6b7ad";
 const rawEnvSolverUrl = (import.meta.env.VITE_SOLVER_URL as string | undefined)?.trim();
 export const SOLVER_URL = (rawEnvSolverUrl && rawEnvSolverUrl.length > 0 ? rawEnvSolverUrl : DEFAULT_SOLVER_URL).replace(
   /\/+$/,

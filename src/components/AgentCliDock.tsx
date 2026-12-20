@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronUp, Copy, Eye, EyeOff, Terminal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-const BLINDFILL_SDK_VERSION = "0.2.0";
+const BLINDFILL_SDK_VERSION = "latest";
 
 export type DockTarget = "agent" | "cli";
 export type DockScope = "verify" | "trade";

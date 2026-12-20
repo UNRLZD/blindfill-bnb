@@ -240,8 +240,10 @@ describe("UNRLZD BlindFill BNB UI", () => {
       />,
     );
 
-    expect(html).toContain("Verified BNB Chain execution");
+    expect(html).toContain("BNB Chain execution");
     expect(html).toContain("What Stays Private &amp; Known Limits");
+    expect(html).toContain("Mainnet BSC Receipts");
+    expect(html).not.toContain("2-RPC");
     expect(html).toContain("0xe570401af2326cbe92b33851eb21d8fa684d8b0b23d5ffa10c8bfb58aaf5d2ca");
     expect(html).toContain("0x45c0e8fa637017e4964d568143e3e004d179c50f6dacc1a45d962c5c58b97fc6");
     expect(html).toContain("THREAT_MODEL.md");

@@ -481,7 +481,7 @@ export function SdkPreviewTab(props: {
       </section>
 
       {/* 2. Live Mainnet Proof Strip */}
-      <section className="ep-proof-strip" aria-label="Verified BNB mainnet metrics">
+      <section className="ep-proof-strip" aria-label="BNB mainnet metrics">
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
             <span className="ep-proof-num num">4.6–5.6s</span>
@@ -523,10 +523,10 @@ export function SdkPreviewTab(props: {
         </div>
       </section>
 
-      {/* 3. Architectural 2-Panel Comparison (Verified Mainnet Execution vs Honest Threat Model) */}
+      {/* 3. Architectural 2-Panel Comparison (Mainnet Execution vs Threat Model) */}
       <section className="ep-band">
         <div className="ep-band-head">
-          <h2 className="ep-band-h2">Verified BNB Chain execution &amp; honest threat model</h2>
+          <h2 className="ep-band-h2">BNB Chain execution &amp; threat model</h2>
           <a
             href="https://github.com/UNRLZD/blindfill-bnb/blob/main/THREAT_MODEL.md"
             target="_blank"
@@ -763,7 +763,7 @@ export function SdkPreviewTab(props: {
 
             <div className="ep-kv-section">
               <div className="ep-kv-head">
-                <span className="ep-kv-title">Verified Mainnet BSC Receipts (2-RPC Confirmed)</span>
+                <span className="ep-kv-title">Mainnet BSC Receipts</span>
                 <span className="muted-xs">BscScan · chainId 56</span>
               </div>
               <div className="ep-kv-list">

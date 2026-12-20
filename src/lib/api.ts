@@ -1099,7 +1099,7 @@ export async function createBetaDepositQuote(
   },
 ): Promise<BetaRailQuote> {
   if (session.mode !== "beta_invite") {
-    throw new Error("Self-funded deposits require a Private Beta session.");
+    throw new Error("Self-funded deposits are disabled in demo mode.");
   }
   if (!isValidEvmAddress(params.refundTo)) {
     throw new Error("Enter a valid BSC refund address (0x…).");

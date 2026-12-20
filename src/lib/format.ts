@@ -351,7 +351,7 @@ export function formatUserError(err: unknown): FormattedUserError {
   }
   if (/external withdrawals are locked/i.test(rawText)) {
     return {
-      message: "External withdrawals are locked in Demo Mode. Switch to Private Beta to withdraw.",
+      message: "External withdrawals are disabled in demo mode.",
       code: incomingCode ?? "WITHDRAW_LOCKED",
       stage: incomingStage ?? "auth",
     };

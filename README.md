@@ -4,11 +4,14 @@ Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain 
 
 - **Live app (no login wall):** https://bnb.unrealized.trade
 - **Public Docs:** https://docs.unrealized.trade/blindfill/
+- **Protocol Litepaper (PDF):** https://confidential.unrealized.trade/blindfill-litepaper.pdf
 - **SDK & CLI:** [`@unrlzd/blindfill@0.2.0`](https://www.npmjs.com/package/@unrlzd/blindfill)
 - **Live Enclave Attestation:** [Phala Trust Center (`61efc8efa1af05aded750b9ad0f7ca27e4601a3d`)](https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
 - **HackQuest Tracks:** NEAR Intents (\$10K) | Four.meme (\$5K)
 
-One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps, GMGN, and Cielo trace your funding hop and copy-bots front-run every follow-on entry. BlindFill BNB splits cash clearing from DEX execution: your USDC stays self-custodial in **NEAR Confidential Intents** (`intents.far`), and a Phala Cloud **Intel TDX** solver (`solver.unrealized.trade`) fills the Four.meme or PancakeSwap buy from its own BNB float straight into a fresh, zero-history BSC wallet (`W_k`, `m/44'/60'/0'/0/k`) derived on your device.
+One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps, GMGN, and Cielo trace your funding hop and copy-bots front-run every follow-on entry. BlindFill BNB is the BNB Smart Chain (`chainId: 56`) execution surface of the **BlindFill Protocol**: a chain-agnostic, two-layer confidential spot execution architecture that keeps user USDC self-custodial inside **NEAR Confidential Intents** (`intents.far`, reaching `39+` Intents networks without shielded pools or bridges) while stateless, hardware-attested **Intel TDX** Fast-Fill Solvers (`$0` resting user custody) fill public Four.meme curves, PancakeSwap pools, and Flap markets from native chain float straight into fresh, zero-history wallets (`W_k`, `m/44'/60'/0'/0/k`) derived on your device.
+
+**Current stage (Phase 1 live mainnet):** This deployment runs against UNRLZD's live single-operator Phala Intel TDX reference solver (`solver.unrealized.trade`) with bounded native BNB float and 1Click HTTP Layer 1 clearing (`~3 s`) ahead of Phase 2 direct Solver Bus WebSocket finality (`~0.2–0.4 s`) and Phase 3 open multi-Solver competition. Full threat boundaries are disclosed in [`THREAT_MODEL.md`](THREAT_MODEL.md).
 
 ## Live Product Screenshots
 

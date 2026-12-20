@@ -364,12 +364,10 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/dexes/four-meme/pools?include=base_token&page=1", env, 4_500),
   ]);
 
-  const solverAddrSet = new Set<string>();
   const byAddr = new Map<string, EnrichedBnbToken>();
   const seenDiscoveredSym = new Set<string>();
 
   for (const t of solverTokens) {
-    solverAddrSet.add(t.address);
     byAddr.set(t.address, {
       ...t,
       venue: VERIFIED_FLAP_ADDR_SET.has(t.address) && t.venue !== "Four.meme" ? "Flap" : t.venue,
@@ -406,9 +404,8 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
 
   const enrichedAll = await enrichAllMissingIcons(Array.from(byAddr.values()), env);
 
-  // Keep ALL solver tokens (browser enriches any remaining Four.meme icons), and ONLY keep discovered tokens that have a real icon!
   const clean = enrichedAll
-    .filter((t) => solverAddrSet.has(t.address) || Boolean(t.icon))
+    .filter((t) => Boolean(t.icon))
     .slice(0, MAX_CATALOG_TOKENS);
 
   const hasFlap = clean.some((t) => t.venue === "Flap");
@@ -438,7 +435,7 @@ export async function onRequest(context: { readonly request: Request; readonly e
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=6", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=7", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);

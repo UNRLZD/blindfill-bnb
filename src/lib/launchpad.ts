@@ -5,11 +5,12 @@ export type OriginLaunchpad = "fourmeme" | "flap" | null;
 export type BnbVenueFilter = NonNullable<OriginLaunchpad> | "all" | "pancakeswap";
 type Market = Pick<CatalogToken, "address" | "venue" | "bondingProgressPct">;
 
-const brands = {
-  fourmeme: { badgeLabel: "Four.meme", badgeIcon: "/logos/fourmeme.png", strokeColor: "#22c55e" },
-  flap: { badgeLabel: "Flap", badgeIcon: "/logos/flap.png", strokeColor: "#a855f7" },
-  pancakeswap: { badgeLabel: "PancakeSwap", badgeIcon: "/logos/pancakeswap.png", strokeColor: "#2a2f36" },
+const LAUNCHPADS = {
+  fourmeme: { label: "Four.meme", icon: "/logos/fourmeme.png", strokeColor: "#22c55e" },
+  flap: { label: "Flap", icon: "/logos/flap.png", strokeColor: "#a855f7" },
 } as const;
+
+const PANCAKESWAP = { label: "PancakeSwap", icon: "/logos/pancakeswap.png" } as const;
 
 function originOf(token: Market): OriginLaunchpad {
   const address = token.address.toLowerCase();
@@ -23,17 +24,25 @@ function originOf(token: Market): OriginLaunchpad {
 
 export function resolveLaunchpad(token: Market) {
   const originLaunchpad = originOf(token);
+  const origin = originLaunchpad ? LAUNCHPADS[originLaunchpad] : null;
   const pct = token.bondingProgressPct;
   const isBonding = typeof pct === "number" && Number.isFinite(pct) && pct < 100;
-  const execution = isBonding && originLaunchpad === "fourmeme" ? brands.fourmeme : brands.pancakeswap;
+  const execution = isBonding && originLaunchpad === "fourmeme" ? LAUNCHPADS.fourmeme : PANCAKESWAP;
   return {
     originLaunchpad,
     isBonding,
     isGraduated: originLaunchpad !== null && !isBonding,
     curvePct: isBonding ? Math.max(0, pct) : null,
-    executionVenue: execution.badgeLabel,
-    executionIcon: execution.badgeIcon,
-    ...brands[originLaunchpad ?? "pancakeswap"],
+    // Origin launchpad metadata (null for native/DEX tokens — DEXs are never launchpads)
+    launchpadLabel: origin?.label ?? null,
+    launchpadIcon: origin?.icon ?? null,
+    strokeColor: origin?.strokeColor ?? "#2a2f36",
+    // Current execution venue (DEX or active bonding curve)
+    executionVenue: execution.label,
+    executionIcon: execution.icon,
+    // Convenience aliases for venue filtering & search
+    badgeLabel: origin?.label ?? execution.label,
+    badgeIcon: origin?.icon ?? execution.icon,
   };
 }
 
@@ -43,8 +52,8 @@ export function matchesBnbVenue(token: Market, filter: BnbVenueFilter): boolean 
 
 export function matchesTokenQuery(token: CatalogToken, query: string): boolean {
   if (!query) return true;
-  const { badgeLabel, executionVenue } = resolveLaunchpad(token);
-  return [token.symbol, token.name, token.address, token.chain, badgeLabel, executionVenue]
+  const { launchpadLabel, executionVenue } = resolveLaunchpad(token);
+  return [token.symbol, token.name, token.address, token.chain, launchpadLabel ?? "", executionVenue]
     .some((field) => field.toLowerCase().includes(query));
 }
 

@@ -35,10 +35,23 @@ export function TokenAvatar({ token, size = 32 }: TokenProps & { readonly size?:
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = resolveSafeTokenIconSrc(token.icon);
   const { glyph, isEmoji } = resolveTokenSymbolGlyph(token.symbol);
-  const { badgeIcon, badgeLabel, strokeColor, curvePct, isGraduated, executionVenue } = resolveLaunchpad(token);
-  const title = curvePct !== null
-    ? `${badgeLabel} · Bonding Curve ${curveLabel(curvePct)}`
-    : isGraduated ? `${badgeLabel} · Graduated to ${executionVenue}` : badgeLabel;
+  const {
+    launchpadIcon,
+    launchpadLabel,
+    strokeColor,
+    curvePct,
+    isGraduated,
+    executionVenue,
+  } = resolveLaunchpad(token);
+
+  const launchpadTitle = launchpadLabel
+    ? curvePct !== null
+      ? `${launchpadLabel} · Bonding Curve ${curveLabel(curvePct)}`
+      : isGraduated
+        ? `${launchpadLabel} · Graduated to ${executionVenue}`
+        : launchpadLabel
+    : undefined;
+  const avatarTitle = launchpadTitle ?? `BNB Chain · ${executionVenue}`;
 
   const badge = size >= 40 ? 16 : size >= 32 ? 14 : 12;
   const radius = Math.round(size * 0.24);
@@ -50,7 +63,7 @@ export function TokenAvatar({ token, size = 32 }: TokenProps & { readonly size?:
   const arc = curvePct ? perimeter * Math.max(4, curvePct) / 100 : 0;
 
   return (
-    <span className="tok-avatar" style={{ width: size, height: size, borderRadius: radius }} title={title}>
+    <span className="tok-avatar" style={{ width: size, height: size, borderRadius: radius }} title={avatarTitle}>
       <span className="tok-face" style={{ inset, borderRadius: radius - inset }}>
         {src && src !== failedSrc ? (
           <img src={src} alt="" loading="lazy" onError={() => setFailedSrc(src)} />
@@ -73,7 +86,24 @@ export function TokenAvatar({ token, size = 32 }: TokenProps & { readonly size?:
           )}
         </svg>
       )}
-      <img className="tok-origin" src={badgeIcon} alt={title} title={title} width={badge} height={badge} />
+      {launchpadIcon && launchpadLabel && (
+        <img
+          className="tok-origin"
+          src={launchpadIcon}
+          alt={launchpadLabel}
+          title={launchpadTitle}
+          width={badge}
+          height={badge}
+        />
+      )}
+      <img
+        className="tok-chain"
+        src="/chains/bnb.svg"
+        alt="BNB Chain"
+        title="BNB Chain"
+        width={badge}
+        height={badge}
+      />
     </span>
   );
 }
@@ -84,21 +114,31 @@ export function ContractTail({ token, catalog }: TokenProps & { readonly catalog
 }
 
 export function CurveChip({ token }: TokenProps) {
-  const { curvePct, strokeColor, badgeLabel } = resolveLaunchpad(token);
+  const { curvePct, strokeColor, launchpadLabel } = resolveLaunchpad(token);
   if (curvePct === null) return null;
   const label = curveLabel(curvePct);
   return (
-    <span className="tok-curve-chip num" title={`${badgeLabel} · ${label} curve`} style={{ color: strokeColor }}>
+    <span className="tok-curve-chip num" title={`${launchpadLabel ?? "Bonding"} · ${label} curve`} style={{ color: strokeColor }}>
       {label}
     </span>
   );
 }
 
 export function VenueStatus({ token }: TokenProps) {
-  const { badgeLabel, badgeIcon, curvePct, strokeColor, isGraduated, executionIcon, executionVenue } = resolveLaunchpad(token);
+  const {
+    launchpadLabel,
+    launchpadIcon,
+    curvePct,
+    strokeColor,
+    isGraduated,
+    executionIcon,
+    executionVenue,
+  } = resolveLaunchpad(token);
   return (
     <span className="tok-venue">
-      <span className="tok-brand"><img src={badgeIcon} alt="" width={14} height={14} />{badgeLabel}</span>
+      {launchpadIcon && launchpadLabel && (
+        <span className="tok-brand"><img src={launchpadIcon} alt="" width={14} height={14} />{launchpadLabel}</span>
+      )}
       {curvePct !== null && (
         <>
           <span>· Bonding Curve ·</span>
@@ -110,9 +150,9 @@ export function VenueStatus({ token }: TokenProps) {
           </span>
         </>
       )}
-      {badgeLabel !== executionVenue && (
+      {(!launchpadLabel || launchpadLabel !== executionVenue) && (
         <>
-          <span>{isGraduated ? "· Graduated →" : "→"}</span>
+          {launchpadLabel && <span>{isGraduated ? "· Graduated →" : "→"}</span>}
           <span className="tok-brand"><img src={executionIcon} alt="" width={14} height={14} />{executionVenue}</span>
         </>
       )}

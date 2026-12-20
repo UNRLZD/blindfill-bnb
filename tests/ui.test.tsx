@@ -264,7 +264,13 @@ describe("Token identity and market data", () => {
     expect(html).toContain('stroke="#252a30"');
     expect(html).toContain('stroke="#22c55e"');
     expect(html).toContain("Four.meme · Bonding Curve 1.9%");
-    expect(html).not.toContain("/chains/bnb.svg");
+    expect(html).toContain('class="tok-origin" src="/logos/fourmeme.png"');
+    expect(html).toContain('class="tok-chain" src="/chains/bnb.svg"');
+    // Native DEX tokens (PancakeSwap) must NOT render a launchpad origin badge on the avatar
+    const spotAvatar = renderToStaticMarkup(<TokenAvatar token={spot} size={32} />);
+    expect(spotAvatar).toContain('class="tok-chain" src="/chains/bnb.svg"');
+    expect(spotAvatar).not.toContain("tok-origin");
+    expect(spotAvatar).not.toContain("/logos/pancakeswap.png");
   });
 
   it("renders a track without an arc for zero progress and no ring after graduation", () => {

@@ -1103,14 +1103,23 @@ input::placeholder {
   background: var(--bg-page);
 }
 
+.tok-chain,
 .tok-origin {
   position: absolute;
-  bottom: -2px;
-  right: -2px;
   border-radius: 50%;
   background: #0b0d0e;
-  box-shadow: 0 0 0 2px #0b0d0e;
+  box-shadow: 0 0 0 1.5px #0b0d0e;
   object-fit: contain;
+}
+
+.tok-chain {
+  bottom: -2px;
+  right: -2px;
+}
+
+.tok-origin {
+  top: -3px;
+  right: -3px;
 }
 
 .tok-tail {

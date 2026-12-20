@@ -191,50 +191,55 @@ function parseGeckoPools(j: GeckoPoolResponse | null): EnrichedBnbToken[] {
   return out;
 }
 
-async function fetchDexScreenerSeedBatch(): Promise<{ flap: EnrichedBnbToken[]; pcs: EnrichedBnbToken[] }> {
-  const allSeeds = [...VERIFIED_FLAP_ADDRS, ...VERIFIED_PCS_MEME_ADDRS];
-  const chunks: string[][] = [];
-  for (let i = 0; i < allSeeds.length; i += 28) chunks.push(allSeeds.slice(i, i + 28));
-  const responses = await Promise.all(
-    chunks.map((c) =>
-      safeFetchJson<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
-        `${DEXSCREENER_BSC_TOKENS_URL}/${c.join(",")}`,
-        4_500,
-      ),
+async function fetchSeedBatch(env?: GeckoEnv): Promise<{ flap: EnrichedBnbToken[]; pcs: EnrichedBnbToken[]; fourmeme: EnrichedBnbToken[] }> {
+  const BLIQ_ADDR = "0xb64228ebe88e610e7ae284c04ee0803e53dcffff";
+  const allSeeds = [BLIQ_ADDR, ...VERIFIED_FLAP_ADDRS, ...VERIFIED_PCS_MEME_ADDRS];
+  const [ds, dsFmSearch] = await Promise.all([
+    safeFetchJson<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
+      `${DEXSCREENER_BSC_TOKENS_URL}/${allSeeds.join(",")}`,
+      5_500,
     ),
-  );
+    safeFetchJson<{ pairs?: DexScreenerPair[] }>(
+      "https://api.dexscreener.com/latest/dex/search?q=fourmeme",
+      4_500,
+    ),
+  ]);
   const pairs: DexScreenerPair[] = [];
-  for (const ds of responses) {
-    if (!ds) continue;
+  if (ds) {
     if (Array.isArray(ds)) pairs.push(...ds);
     else if (Array.isArray(ds.pairs)) pairs.push(...ds.pairs);
   }
-  if (pairs.length === 0) return { flap: [], pcs: [] };
+  const fmSearchPairs = Array.isArray(dsFmSearch?.pairs) ? dsFmSearch.pairs : [];
 
   const best = new Map<string, DexScreenerPair>();
-  for (const p of pairs) {
+  for (const p of [...pairs, ...fmSearchPairs]) {
     if (p.chainId !== "bsc") continue;
-    if ((p.dexId ?? "").toLowerCase() !== "pancakeswap") continue;
+    const dex = (p.dexId ?? "").toLowerCase();
     const addr = p.baseToken?.address?.trim().toLowerCase();
     if (!addr || !EVM_ADDR_RE.test(addr)) continue;
+    const isFourMemeDex = dex === "fourmeme";
+    if (!isFourMemeDex && dex !== "pancakeswap") continue;
     const liq = num(p.liquidity?.usd);
     const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
-    if (liq < (isFlap ? 5_000 : 25_000)) continue;
+    if (!isFourMemeDex && liq < (isFlap ? 3_000 : 15_000)) continue;
     const prev = best.get(addr);
-    if (!prev || liq > num(prev.liquidity?.usd)) {
+    if (!prev || liq > num(prev.liquidity?.usd) || (Boolean(p.info?.imageUrl) && !prev.info?.imageUrl)) {
       best.set(addr, p);
     }
   }
 
   const flap: EnrichedBnbToken[] = [];
   const pcs: EnrichedBnbToken[] = [];
+  const fourmeme: EnrichedBnbToken[] = [];
   for (const [addr, p] of best) {
     const sym = p.baseToken?.symbol?.trim() || "TOKEN";
     if (EXCLUDED_SYMBOLS.has(sym.toUpperCase())) continue;
     const priceUsd = num(p.priceUsd);
     if (priceUsd <= 0) continue;
-    const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
+    const isFourMemeDex = (p.dexId ?? "").toLowerCase() === "fourmeme";
+    const isFlap = !isFourMemeDex && VERIFIED_FLAP_ADDR_SET.has(addr);
     const icon = cleanIconUrl(p.info?.imageUrl);
+    if (!icon) continue;
     const entry: EnrichedBnbToken = {
       chain: "bnb",
       address: addr,
@@ -248,16 +253,67 @@ async function fetchDexScreenerSeedBatch(): Promise<{ flap: EnrichedBnbToken[]; 
       change5mPct: num(p.priceChange?.m5),
       change24hPct: num(p.priceChange?.h24),
       icon,
-      venue: isFlap ? "Flap" : "PancakeSwap",
-      verifiedPool: isFlap,
+      venue: isFourMemeDex ? "Four.meme" : isFlap ? "Flap" : "PancakeSwap",
+      verifiedPool: isFlap || isFourMemeDex,
       executable: true,
     };
-    if (isFlap) flap.push(entry);
+    if (isFourMemeDex) fourmeme.push(entry);
+    else if (isFlap) flap.push(entry);
     else pcs.push(entry);
   }
+
+  // CoinGecko Pro fallback if DexScreener throttled the seed batch from Cloudflare Edge
+  if (flap.length === 0 || pcs.length === 0) {
+    const cg = await fetchGeckoJson<{
+      data?: Array<{
+        attributes?: {
+          address?: string;
+          symbol?: string;
+          name?: string;
+          decimals?: number;
+          price_usd?: string;
+          total_reserve_in_usd?: string;
+          volume_usd?: { h24?: string };
+          fdv_usd?: string;
+          market_cap_usd?: string | null;
+          image_url?: string | null;
+        };
+      }>;
+    }>(`/networks/bsc/tokens/multi/${allSeeds.join(",")}`, env, 4_500);
+    for (const item of cg?.data ?? []) {
+      const a = item.attributes;
+      const addr = a?.address?.trim().toLowerCase();
+      if (!addr || !EVM_ADDR_RE.test(addr) || best.has(addr)) continue;
+      const icon = cleanIconUrl(a?.image_url);
+      const priceUsd = num(a?.price_usd);
+      if (!icon || priceUsd <= 0) continue;
+      const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
+      const isFm = addr === BLIQ_ADDR;
+      const entry: EnrichedBnbToken = {
+        chain: "bnb",
+        address: addr,
+        symbol: a?.symbol?.trim() || "TOKEN",
+        name: a?.name?.trim() || a?.symbol?.trim() || "Token",
+        decimals: typeof a?.decimals === "number" ? a.decimals : 18,
+        priceUsd,
+        liquidityUsd: num(a?.total_reserve_in_usd),
+        vol24hUsd: num(a?.volume_usd?.h24),
+        mcapUsd: num(a?.market_cap_usd ?? a?.fdv_usd),
+        icon,
+        venue: isFm ? "Four.meme" : isFlap ? "Flap" : "PancakeSwap",
+        verifiedPool: isFlap || isFm,
+        executable: true,
+      };
+      if (isFm) fourmeme.push(entry);
+      else if (isFlap) flap.push(entry);
+      else pcs.push(entry);
+    }
+  }
+
+  fourmeme.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
   flap.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
   pcs.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
-  return { flap, pcs };
+  return { flap, pcs, fourmeme };
 }
 
 async function fetchFourMemeIcon(address: string): Promise<string | undefined> {
@@ -351,16 +407,13 @@ async function enrichAllMissingIcons(
 }
 
 export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedBnbToken[]> {
-  const [solverTokens, seedBatch, trend1, trend2, vol1, vol2, vol3, vol4, vol5, fm1] = await Promise.all([
+  const [solverTokens, seedBatch, trend1, vol1, vol2, vol3, fm1] = await Promise.all([
     fetchSolverBnbTokens(),
-    fetchDexScreenerSeedBatch(),
+    fetchSeedBatch(env),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/trending_pools?include=base_token&page=1", env, 4_500),
-    fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/trending_pools?include=base_token&page=2", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=1", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=2", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=3", env, 4_500),
-    fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=4", env, 4_500),
-    fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=5", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/dexes/four-meme/pools?include=base_token&page=1", env, 4_500),
   ]);
 
@@ -376,18 +429,14 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
 
   const geckoExtra = [
     ...parseGeckoPools(trend1),
-    ...parseGeckoPools(trend2),
     ...parseGeckoPools(vol1),
     ...parseGeckoPools(vol2),
     ...parseGeckoPools(vol3),
-    ...parseGeckoPools(vol4),
-    ...parseGeckoPools(vol5),
     ...parseGeckoPools(fm1),
   ];
 
-  // Collect candidate extras (preferring verified Flap + PCS seeds first, deduplicating clone spam by symbol)
-  const candidates: EnrichedBnbToken[] = [];
-  for (const extra of [...seedBatch.flap, ...seedBatch.pcs, ...geckoExtra]) {
+  // Collect candidate extras (preferring verified Four.meme + Flap + PCS seeds first)
+  for (const extra of [...seedBatch.fourmeme, ...seedBatch.flap, ...seedBatch.pcs, ...geckoExtra]) {
     if (byAddr.has(extra.address)) {
       if (extra.icon && !byAddr.get(extra.address)?.icon) {
         byAddr.set(extra.address, { ...byAddr.get(extra.address)!, icon: extra.icon });
@@ -398,8 +447,7 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     if (seenDiscoveredSym.has(symKey)) continue;
     seenDiscoveredSym.add(symKey);
     byAddr.set(extra.address, extra);
-    candidates.push(extra);
-    if (byAddr.size >= 140) break;
+    if (byAddr.size >= 130) break;
   }
 
   const enrichedAll = await enrichAllMissingIcons(Array.from(byAddr.values()), env);
@@ -409,13 +457,14 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     .slice(0, MAX_CATALOG_TOKENS);
 
   const hasFlap = clean.some((t) => t.venue === "Flap");
-  if (clean.length >= 60 && hasFlap) {
+  const hasFourMeme = clean.some((t) => t.venue === "Four.meme" || /(?:4444|ffff)$/i.test(t.address));
+  if (clean.length >= 50 && hasFlap && hasFourMeme) {
     lastGoodCatalog = clean;
     lastGoodCatalogAtMs = Date.now();
     return clean;
   }
 
-  if (lastGoodCatalog.length >= 60 && Date.now() - lastGoodCatalogAtMs < 15 * 60_000) {
+  if (lastGoodCatalog.length >= 50 && Date.now() - lastGoodCatalogAtMs < 15 * 60_000) {
     return lastGoodCatalog;
   }
   return clean;
@@ -435,7 +484,7 @@ export async function onRequest(context: { readonly request: Request; readonly e
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=7", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=8", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);
@@ -447,10 +496,11 @@ export async function onRequest(context: { readonly request: Request; readonly e
 
   const tokens = await buildEnrichedBnbCatalog(context.env);
   const hasFlap = tokens.some((t) => t.venue === "Flap");
-  const cacheHeader =
-    tokens.length >= 60 && hasFlap
-      ? "public, max-age=120, s-maxage=300, stale-while-revalidate=600"
-      : "no-store";
+  const hasFourMeme = tokens.some((t) => t.venue === "Four.meme" || /(?:4444|ffff)$/i.test(t.address));
+  const isHealthy = tokens.length >= 50 && hasFlap && hasFourMeme;
+  const cacheHeader = isHealthy
+    ? "public, max-age=120, s-maxage=300, stale-while-revalidate=600"
+    : "no-store";
 
   const res = new Response(JSON.stringify({ tokens }), {
     status: 200,
@@ -461,7 +511,7 @@ export async function onRequest(context: { readonly request: Request; readonly e
       "content-security-policy": "default-src 'none'; sandbox",
     },
   });
-  if (cacheStorage && tokens.length >= 60 && hasFlap) {
+  if (cacheStorage && isHealthy) {
     try {
       await cacheStorage.put(cacheKey, res.clone());
     } catch {

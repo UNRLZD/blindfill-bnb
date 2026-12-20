@@ -53,9 +53,9 @@ The live solver runs on Phala Cloud Intel TDX (`--no-dev-os`, `--no-public-logs`
 - **Pinned values checked in `src/api.ts` (`evaluateLiveAttestation`) and tested in `tests/attestation.test.ts`:**
   - `App ID`: `61efc8efa1af05aded750b9ad0f7ca27e4601a3d`
   - `MRTD`: `2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70`
-  - `composeHash`: `6d90ca0ceeeba9e89d5c6f7d6e657cc0c6f8732900343f1b30cf5561405ec70f`
-  - `RTMR3`: `1e36e7766b91274edb7e7912de901b068c8d4d2b7708d033c3b757642301e85d38b940e91a886895fa282b8887991aa3`
-  - `GHCR digest`: `ghcr.io/unrlzd/blindfill-solver@sha256:32104f40ba038ee521e6fc29818d7e8f5a16d88b2f1c8acd1cd9a2b8d1e16cf5`
+  - `composeHash`: `bce3bb41f637beced97f9f33f2e59c35f6a73205cf245ded0ff6893af4f6b4ea`
+  - `RTMR3`: `3011aa5a0eb8ba476b2bc29291deac7ee1e23ad8c2e842e8a1937d4f277cbadb2566005e3b505ab5ea92098079fdeaaa`
+  - `GHCR digest`: `ghcr.io/unrlzd/blindfill-solver@sha256:155bfdd565f8651d047d48a0b507aec53c5da92da571e0331051628e4156620e`
 - **Certificate binding.** `DstackAttestationProvider` hashes `tlsPubkeySha256 || solverFarId || canonicalChainAddrs` into Intel TDX DCAP Quote v4 `report_data` (`5,010` bytes live).
 - **What the browser checks vs what Phala Trust Center checks.** In the browser, `@unrlzd/blindfill` checks that `mode === "phase2-intel-tdx"`, the pinned `MRTD`, `composeHash`, and `RTMR3` match, and `report_data` matches the enclave keys. Because Cloudflare Pages terminates HTTPS before forwarding to the enclave, full Intel DCAP certificate-chain verification happens on Phala Trust Center (or via a Node/CLI DCAP verifier). We label this directly in the UI rather than pretending the browser verifies the full DCAP chain.
 - Local or non-TEE hosts report `mode: "phase1-non-tee"` and `teeVerified: false`.

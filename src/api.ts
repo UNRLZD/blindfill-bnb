@@ -35,9 +35,9 @@ export const DEFAULT_SOLVER_URL = "/api";
 export const PINNED_TDX_MRTD =
   "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70";
 export const PINNED_TDX_COMPOSE_HASH =
-  "6d90ca0ceeeba9e89d5c6f7d6e657cc0c6f8732900343f1b30cf5561405ec70f";
+  "bce3bb41f637beced97f9f33f2e59c35f6a73205cf245ded0ff6893af4f6b4ea";
 export const PINNED_TDX_RTMR3 =
-  "1e36e7766b91274edb7e7912de901b068c8d4d2b7708d033c3b757642301e85d38b940e91a886895fa282b8887991aa3";
+  "3011aa5a0eb8ba476b2bc29291deac7ee1e23ad8c2e842e8a1937d4f277cbadb2566005e3b505ab5ea92098079fdeaaa";
 const rawEnvSolverUrl = (import.meta.env.VITE_SOLVER_URL as string | undefined)?.trim();
 export const SOLVER_URL = (rawEnvSolverUrl && rawEnvSolverUrl.length > 0 ? rawEnvSolverUrl : DEFAULT_SOLVER_URL).replace(
   /\/+$/,

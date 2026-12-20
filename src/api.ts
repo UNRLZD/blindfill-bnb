@@ -1090,6 +1090,7 @@ async function fetchBrowserSeedTokens(): Promise<CatalogToken[]> {
       const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
       const rawImg = (p.info as { imageUrl?: string } | undefined)?.imageUrl?.trim();
       const icon = rawImg && rawImg.startsWith("https://") && !rawImg.includes("missing.png") ? rawImg : undefined;
+      if (!icon) continue;
       out.push({
         chain: "bnb",
         address: addr,
@@ -1150,6 +1151,7 @@ async function fetchBrowserGeckoBscPools(): Promise<CatalogToken[]> {
   );
   const out: CatalogToken[] = [];
   const seen = new Set<string>();
+  const seenSym = new Set<string>();
   for (const j of pages) {
     if (!j || typeof j !== "object") continue;
     const rec = j as {
@@ -1189,8 +1191,9 @@ async function fetchBrowserGeckoBscPools(): Promise<CatalogToken[]> {
       const baseId = pool.relationships?.base_token?.data?.id;
       if (!baseId) continue;
       const tok = tokMap.get(baseId);
-      if (!tok || seen.has(tok.address)) continue;
-      if (BROWSER_EXCLUDED_SYMBOLS.has(tok.symbol.toUpperCase())) continue;
+      if (!tok || !tok.icon || seen.has(tok.address)) continue;
+      const symKey = tok.symbol.toUpperCase();
+      if (BROWSER_EXCLUDED_SYMBOLS.has(symKey) || seenSym.has(symKey)) continue;
       const priceUsd = Number(pool.attributes?.base_token_price_usd ?? 0);
       const liquidityUsd = Number(pool.attributes?.reserve_in_usd ?? 0);
       if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(liquidityUsd) || liquidityUsd < 2_000) continue;
@@ -1201,6 +1204,7 @@ async function fetchBrowserGeckoBscPools(): Promise<CatalogToken[]> {
           ? "Flap"
           : "PancakeSwap";
       seen.add(tok.address);
+      seenSym.add(symKey);
       out.push({
         chain: "bnb",
         address: tok.address,
@@ -1224,36 +1228,60 @@ async function fetchBrowserGeckoBscPools(): Promise<CatalogToken[]> {
 }
 
 async function enrichMissingFourMemeIconsBrowser(tokens: readonly CatalogToken[]): Promise<CatalogToken[]> {
-  const missing = tokens
-    .filter((t) => !t.icon && resolveLaunchpad(t).originLaunchpad === "fourmeme")
-    .slice(0, 10);
+  const missing = tokens.filter((t) => !t.icon);
   if (missing.length === 0) return [...tokens];
 
-  const results = await Promise.all(
-    missing.map(async (t) => {
+  const iconByAddr = new Map<string, string>();
+  const dsAddrs = missing.slice(0, 30).map((t) => t.address.toLowerCase());
+  const fmTargets = missing
+    .filter((t) => resolveLaunchpad(t).originLaunchpad === "fourmeme" || t.address.toLowerCase().endsWith("4444") || t.address.toLowerCase().endsWith("ffff"))
+    .slice(0, 16);
+
+  await Promise.all([
+    dsAddrs.length > 0
+      ? fetch(`https://api.dexscreener.com/tokens/v1/bsc/${dsAddrs.join(",")}`, {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(4_000),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((raw) => {
+            const pairs = Array.isArray(raw) ? raw : (raw as { pairs?: unknown[] } | null)?.pairs ?? [];
+            for (const item of pairs) {
+              if (!item || typeof item !== "object") continue;
+              const p = item as { chainId?: string; baseToken?: { address?: string }; info?: { imageUrl?: string } };
+              if (p.chainId !== "bsc") continue;
+              const addr = p.baseToken?.address?.trim().toLowerCase();
+              const img = p.info?.imageUrl?.trim();
+              if (addr && img && img.startsWith("https://") && !img.includes("missing.png") && !iconByAddr.has(addr)) {
+                iconByAddr.set(addr, img);
+              }
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve(),
+    ...fmTargets.map(async (t) => {
       try {
         const r = await fetch(
           `https://four.meme/meme-api/v1/private/token/get/v2?address=${encodeURIComponent(t.address)}`,
           { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4_000) },
         );
-        if (!r.ok) return { addr: t.address.toLowerCase(), icon: undefined };
+        if (!r.ok) return;
         const j = (await r.json()) as { data?: { image?: string } };
         const img = j?.data?.image?.trim();
-        return {
-          addr: t.address.toLowerCase(),
-          icon: img && img.startsWith("https://") && !img.includes("missing.png") ? img : undefined,
-        };
+        if (img && img.startsWith("https://") && !img.includes("missing.png")) {
+          iconByAddr.set(t.address.toLowerCase(), img);
+        }
       } catch {
-        return { addr: t.address.toLowerCase(), icon: undefined };
+        // Ignore individual lookup errors
       }
     }),
-  );
-  const iconByAddr = new Map<string, string>();
-  for (const r of results) {
-    if (r.icon) iconByAddr.set(r.addr, r.icon);
-  }
-  if (iconByAddr.size === 0) return [...tokens];
-  return tokens.map((t) => (t.icon ? t : { ...t, icon: iconByAddr.get(t.address.toLowerCase()) }));
+  ]);
+
+  const enriched = iconByAddr.size === 0
+    ? [...tokens]
+    : tokens.map((t) => (t.icon ? t : { ...t, icon: iconByAddr.get(t.address.toLowerCase()) }));
+  const withIcons = enriched.filter((t) => Boolean(t.icon));
+  return withIcons.length >= 40 ? withIcons : enriched;
 }
 
 export async function fetchCatalog(): Promise<CatalogToken[]> {

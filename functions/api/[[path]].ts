@@ -53,9 +53,10 @@ const FORWARDED_RESPONSE_HEADERS: readonly string[] = [
 ];
 
 const UNSAFE_PATH_RE = /[\u0000-\u001f\u007f\s\\%?#]/;
-const ALLOWED_LOGO_CONTENT_TYPE_RE = /^image\/(?:png|jpeg|webp|gif)(?:\s*;|$)/i;
+const ALLOWED_LOGO_CONTENT_TYPE_RE = /^image\/(?:png|jpeg|webp|gif|avif)(?:\s*;|$)/i;
 const DIRECT_LOGO_CDN_HOSTS: ReadonlySet<string> = new Set([
   "static.four.meme",
+  "images.four.meme",
   "cdn.dexscreener.com",
   "dd.dexscreener.com",
   "coin-images.coingecko.com",
@@ -63,6 +64,12 @@ const DIRECT_LOGO_CDN_HOSTS: ReadonlySet<string> = new Set([
   "assets.geckoterminal.com",
   "r2.flap.sh",
   "flap.sh",
+  "tokens.pancakeswap.finance",
+  "assets-cdn.trustwallet.com",
+  "raw.githubusercontent.com",
+  "s2.coinmarketcap.com",
+  "ipfs.io",
+  "arweave.net",
 ]);
 const MAX_LOGO_BYTES = 512 * 1024;
 const ALLOWED_BNB_RPC_METHODS: ReadonlySet<string> = new Set([

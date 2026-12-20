@@ -28,3 +28,18 @@ export const VERIFIED_PCS_MEME_ADDRS: readonly string[] = [
 ];
 
 export const VERIFIED_FLAP_ADDR_SET: ReadonlySet<string> = new Set(VERIFIED_FLAP_ADDRS);
+
+// Verified static CDN icons for live Four.meme bonding-curve tokens whose origin API
+// blocks Cloudflare Edge worker IPs; live prices and curve progress still stream from
+// solver.unrealized.trade and CoinGecko Pro.
+export const VERIFIED_FOURMEME_ICON_FALLBACKS: Readonly<Record<string, string>> = {
+  "0xb64228ebe88e610e7ae284c04ee0803e53dcffff": "https://static.four.meme/market/1216YyJoKTeNMW.jpeg", // BLIQ
+  "0x954fba3c3be9b63238c5f9ccb415d5bd254dffff": "https://cdn.dexscreener.com/cms/images/D_T_pAgowlgt5CDE?width=800&height=800&quality=95&format=auto", // UP
+  "0x0e3af0327c502ccc641d8161f244abd0f9f0ffff": "https://cdn.dexscreener.com/cms/images/IXveRqs6p9hk8o7d?width=800&height=800&quality=95&format=auto", // RUIHUI
+  "0x8e20385cce1c4de1d7efcbd99ad5475bf656ffff": "https://cdn.dexscreener.com/cms/images/6ZfN8j5aSHkWR_H5?width=800&height=800&quality=95&format=auto", // 2027 Coin
+  "0xf88e0a4525dcc555d79fb4d8b19471f4376dffff": "https://static.four.meme/market/1220bTVU0gyTaf.png", // luna
+  "0x649815c9458b0050d33c4eb01f44368ff30dffff": "https://static.four.meme/market/1220lP6jTZ5VQk.jpg", // 善绵绵
+  "0x319b817262d864e746b2c04ddfe31a5966a5ffff": "https://static.four.meme/market/1220PZAneEpdNc.png", // luna
+  "0x5780d14b2a352eeb8c158f19dc8c72d165144444": "https://static.four.meme/market/1220geRTumMWDp.jpeg", // Facai
+  "0x2e27e02670ffa8d0e6d13921c02468b2b011ffff": "https://static.four.meme/market/1220CS3VtwSKVN.jpg", // 祥绵绵
+};

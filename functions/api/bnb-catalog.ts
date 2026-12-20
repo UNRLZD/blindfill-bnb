@@ -1,6 +1,7 @@
 import {
   VERIFIED_FLAP_ADDRS,
   VERIFIED_FLAP_ADDR_SET,
+  VERIFIED_FOURMEME_ICON_FALLBACKS,
   VERIFIED_PCS_MEME_ADDRS,
 } from "../../src/lib/bnbCatalogSeeds";
 import { fetchGeckoJson, type GeckoEnv } from "./_gecko";
@@ -407,13 +408,16 @@ async function enrichAllMissingIcons(
 }
 
 export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedBnbToken[]> {
-  const [solverTokens, seedBatch, trend1, vol1, vol2, vol3, fm1] = await Promise.all([
+  const [solverTokens, seedBatch, trend1, trend2, vol1, vol2, vol3, vol4, vol5, fm1] = await Promise.all([
     fetchSolverBnbTokens(),
     fetchSeedBatch(env),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/trending_pools?include=base_token&page=1", env, 4_500),
+    fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/trending_pools?include=base_token&page=2", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=1", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=2", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=3", env, 4_500),
+    fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=4", env, 4_500),
+    fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=5", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/dexes/four-meme/pools?include=base_token&page=1", env, 4_500),
   ]);
 
@@ -423,15 +427,19 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
   for (const t of solverTokens) {
     byAddr.set(t.address, {
       ...t,
+      icon: t.icon ?? VERIFIED_FOURMEME_ICON_FALLBACKS[t.address],
       venue: VERIFIED_FLAP_ADDR_SET.has(t.address) && t.venue !== "Four.meme" ? "Flap" : t.venue,
     });
   }
 
   const geckoExtra = [
     ...parseGeckoPools(trend1),
+    ...parseGeckoPools(trend2),
     ...parseGeckoPools(vol1),
     ...parseGeckoPools(vol2),
     ...parseGeckoPools(vol3),
+    ...parseGeckoPools(vol4),
+    ...parseGeckoPools(vol5),
     ...parseGeckoPools(fm1),
   ];
 
@@ -446,13 +454,15 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     const symKey = extra.symbol.trim().toUpperCase();
     if (seenDiscoveredSym.has(symKey)) continue;
     seenDiscoveredSym.add(symKey);
-    byAddr.set(extra.address, extra);
-    if (byAddr.size >= 130) break;
+    const fallbackIcon = VERIFIED_FOURMEME_ICON_FALLBACKS[extra.address];
+    byAddr.set(extra.address, extra.icon ? extra : { ...extra, icon: fallbackIcon });
+    if (byAddr.size >= 140) break;
   }
 
   const enrichedAll = await enrichAllMissingIcons(Array.from(byAddr.values()), env);
 
   const clean = enrichedAll
+    .map((t) => (t.icon ? t : { ...t, icon: VERIFIED_FOURMEME_ICON_FALLBACKS[t.address] }))
     .filter((t) => Boolean(t.icon))
     .slice(0, MAX_CATALOG_TOKENS);
 
@@ -484,7 +494,7 @@ export async function onRequest(context: { readonly request: Request; readonly e
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=8", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=9", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);

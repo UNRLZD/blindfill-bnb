@@ -3,6 +3,7 @@
 Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain (`chainId: 56`).
 
 - **Live app (no login wall):** https://bnb.unrealized.trade
+- **Public Docs:** https://docs.unrealized.trade/blindfill/
 - **SDK & CLI:** [`@unrlzd/blindfill@0.2.0`](https://www.npmjs.com/package/@unrlzd/blindfill)
 - **Live Enclave Attestation:** [Phala Trust Center (`61efc8efa1af05aded750b9ad0f7ca27e4601a3d`)](https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
 - **HackQuest Tracks:** NEAR Intents (\$10K) | Four.meme (\$5K)

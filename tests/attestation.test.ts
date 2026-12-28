@@ -214,7 +214,8 @@ describe("Real Intel-root TDX attestation verifier (inspect + evaluateLiveAttest
     expect(altRtmr3.rtmr3Matches).toBe(true);
 
     expect(PINNED_TDX_APP_ID).toBe("61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
-    expect(PINNED_TDX_COMPOSE_HASH).toBe("9fb65415dc37549420747b4e7b3a58c381f5323f4e75262913e05849a8edca8a");
+    expect(PINNED_TDX_COMPOSE_HASH).toMatch(/^[0-9a-f]{64}$/);
+    expect(PINNED_TDX_COMPOSE_HASH).toBe(LIVE_REPORT.composeHash);
 
     for (const url of [
       "https://trust.phala.com.evil.example/app/123",

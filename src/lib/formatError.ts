@@ -360,7 +360,7 @@ export function formatUserError(err: unknown): FormattedUserError {
       stage: incomingStage ?? "auth",
     };
   }
-  if (/valid demo session required|unauthorized demo session|invalid demo session/i.test(rawText)) {
+  if (/valid demo session required|unauthorized demo session|invalid demo session|intents\.far auth failed/i.test(rawText)) {
     return {
       message: "Your demo session expired. Re-enter your invite code to continue.",
       code: incomingCode ?? "DEMO_AUTH_REQUIRED",

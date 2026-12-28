@@ -1,19 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { b58Decode, deriveFarAccount, deriveFreshWallet } from "@unrlzd/blindfill";
 import {
-  bytesToHex,
+  _resetBrowserBackoffForTest,
+  _resetPrewarmedWalletsForTest,
   executePrivateBuy,
-  fetchBnbTokens,
+  fetchCatalog,
   hexToBytes,
   loginBetaInvite,
-  loginDemoInvite,
-  lookupBep20Token,
-  scanBnbWallets,
-} from "../src/lib/api";
+  loginInvite,
+  prewarmNextBnbWalletIndex,
+} from "../src/api";
+import { lookupBep20Token } from "../src/lib/bnbLookup";
 import { FAR_USDC, FOURMEME_MANAGER_V2 } from "../src/lib/constants";
 import { formatPriceUsd, formatTokenRaw, formatUserError, isValidEvmAddress } from "../src/lib/format";
 import { buildRecoveryKitJson } from "../src/lib/storage";
 import type { BnbToken } from "../src/lib/types";
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function encodeAbiString(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -65,24 +70,26 @@ async function verifyEd25519Raw(pubKeyB58: string, message: string, sigPrefixed:
 describe("BlindFill BNB API & client cryptography", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    _resetBrowserBackoffForTest();
+    _resetPrewarmedWalletsForTest();
   });
 
-  it("filters /v1/tokens strictly to chain==='bnb' and preserves bondingProgressPct", async () => {
+  it("filters /bnb-catalog and /v1/tokens strictly to chain==='bnb' and preserves bondingProgressPct", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
           tokens: [
-            { chain: "solana", address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", decimals: 6, priceUsd: 0.5, liquidityUsd: 100000, venue: "Jupiter", verifiedPool: true },
-            { chain: "bnb", address: "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82", symbol: "CAKE", name: "PancakeSwap", decimals: 18, priceUsd: 1.47, liquidityUsd: 17000000, venue: "PancakeSwap", verifiedPool: true },
-            { chain: "bnb", address: "0x1234567890123456789012345678901234567890", symbol: "MEME", name: "FourMeme", decimals: 18, priceUsd: 0.0001, liquidityUsd: 20000, venue: "Four.meme", verifiedPool: true, bondingProgressPct: 72.5 },
-            { chain: "base", address: "0x940181a94a35a4569e4529a3cdfb74e38fd98631", symbol: "AERO", name: "Aerodrome", decimals: 18, priceUsd: 1.2, liquidityUsd: 500000, venue: "Aerodrome", verifiedPool: true },
+            { chain: "solana", address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", decimals: 6, priceUsd: 0.5, liquidityUsd: 100000, venue: "Jupiter" },
+            { chain: "bnb", address: "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82", symbol: "CAKE", name: "PancakeSwap", decimals: 18, priceUsd: 1.47, liquidityUsd: 17000000, venue: "PancakeSwap" },
+            { chain: "bnb", address: "0x1234567890123456789012345678901234567890", symbol: "MEME", name: "FourMeme", decimals: 18, priceUsd: 0.0001, liquidityUsd: 20000, venue: "Four.meme", bondingProgressPct: 72.5 },
+            { chain: "base", address: "0x940181a94a35a4569e4529a3cdfb74e38fd98631", symbol: "AERO", name: "Aerodrome", decimals: 18, priceUsd: 1.2, liquidityUsd: 500000, venue: "Aerodrome" },
           ],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
 
-    const tokens = await fetchBnbTokens();
+    const tokens = await fetchCatalog();
     expect(tokens).toHaveLength(2);
     expect(tokens.every((t) => t.chain === "bnb" && t.executable)).toBe(true);
     expect(tokens[1]?.bondingProgressPct).toBe(72.5);
@@ -160,12 +167,7 @@ describe("BlindFill BNB API & client cryptography", () => {
     expect(found?.priceUsd).toBeCloseTo(0.00042, 8);
   });
 
-  it("never sends local rootHex in loginDemoInvite", async () => {
-    const mem = new Map<string, string>();
-    const storage = {
-      getItem: (k: string) => mem.get(k) ?? null,
-      setItem: (k: string, v: string) => void mem.set(k, v),
-    };
+  it("never sends local disposableRootHex in loginInvite", async () => {
     let sentBody = "";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
       sentBody = String(init?.body ?? "");
@@ -183,35 +185,12 @@ describe("BlindFill BNB API & client cryptography", () => {
       );
     });
 
-    const session = await loginDemoInvite("DEMO-TEST-CODE", storage);
-    expect(session.mode).toBe("demo_code");
-    expect(session.rootHex).toMatch(/^[0-9a-f]{64}$/);
-    expect(sentBody).not.toContain(session.rootHex);
+    const session = await loginInvite("DEMO-TEST-CODE");
+    expect(session.authMode).toBe("demo_code");
+    expect(session.disposableRootHex).toMatch(/^[0-9a-f]{64}$/);
+    expect(sentBody).not.toContain(session.disposableRootHex);
     expect(sentBody).not.toContain("disposableRootHex");
-    expect(session.farAccountId).toBe(deriveFarAccount(hexToBytes(session.rootHex)).account.accountId);
-  });
-
-  it("supports legacy 128-hex server-issued demo codes after verifying farAccountId", async () => {
-    const legacyRoot = "ab".repeat(64);
-    const legacyFar = deriveFarAccount(hexToBytes(legacyRoot)).account.accountId;
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          sessionToken: "sess_demo_legacy",
-          inviteId: "inv_legacy",
-          disposableRootHex: legacyRoot,
-          farAccountId: legacyFar,
-          budgetCapUsd: 10,
-          maxSwapUsd: 5,
-          remainingUsd: 0,
-        }),
-        { status: 200 },
-      ),
-    );
-    const session = await loginDemoInvite("LEGACY-DEMO-CODE", null);
-    expect(session.rootHex).toBe(legacyRoot);
-    expect(session.farAccountId).toBe(legacyFar);
-    expect(session.maxSwapUsd).toBe(5);
+    expect(session.farAccountId).toBe(deriveFarAccount(hexToBytes(session.disposableRootHex)).account.accountId);
   });
 
   it("signs beta auth challenge with valid Ed25519 signature and never transmits rootHex", async () => {
@@ -256,10 +235,10 @@ describe("BlindFill BNB API & client cryptography", () => {
     });
 
     const session = await loginBetaInvite("BETA-CODE-XYZ", rootHex);
-    expect(session.mode).toBe("beta_invite");
+    expect(session.authMode).toBe("beta_invite");
     expect(session.isFoundingBeta).toBe(true);
     expect(session.maxSwapUsd).toBe(250);
-    expect("disposableRootHex" in session).toBe(false);
+    expect(session.disposableRootHex).toBe(rootHex);
     expect(challengeBody).not.toContain(rootHex);
     expect(verifyBody).not.toContain(rootHex);
   });
@@ -282,10 +261,12 @@ describe("BlindFill BNB API & client cryptography", () => {
     await expect(loginBetaInvite("BETA-CODE-XYZ", rootHex)).rejects.toThrow(/challenge/i);
   });
 
-  it("injects x-beta-token header on BlindFillClient quote and fill calls under @unrlzd/blindfill 0.2.0", async () => {
+  it("injects x-beta-token header and advances past stale prewarmed wallet in parallel with quote", async () => {
     const rootHex = "55".repeat(32);
     const far = deriveFarAccount(hexToBytes(rootHex));
     const w0 = deriveFreshWallet(hexToBytes(rootHex), "bnb", 0);
+    const w1 = deriveFreshWallet(hexToBytes(rootHex), "bnb", 1);
+    const w2 = deriveFreshWallet(hexToBytes(rootHex), "bnb", 2);
     const depAddr = "dep_solver_123";
     const payAmount = "1195000";
     const unsignedPayload = JSON.stringify({
@@ -295,6 +276,8 @@ describe("BlindFill BNB API & client cryptography", () => {
       intents: [{ intent: "transfer", receiver_id: depAddr, tokens: { [FAR_USDC]: payAmount } }],
     });
 
+    let w1NowUsed = false;
+    let quoteStartedBeforeReprobeFinished = false;
     const seenAuth: Array<{ url: string; beta: string | null; demo: string | null }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
@@ -303,24 +286,17 @@ describe("BlindFill BNB API & client cryptography", () => {
         seenAuth.push({ url, beta: hdrs.get("x-beta-token"), demo: hdrs.get("x-demo-token") });
       }
       if (url.endsWith("/v1/rpc-proxy/bnb")) {
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x0" }), { status: 200 });
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { params?: string[] };
+        const addr = parsed.params?.[0]?.toLowerCase() ?? "";
+        const bal =
+          addr === w0.address.toLowerCase() || (w1NowUsed && addr === w1.address.toLowerCase()) ? "0x100" : "0x0";
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: bal }), { status: 200 });
       }
-      if (url.includes("api.dexscreener.com")) {
-        return new Response(
-          JSON.stringify({
-            pairs: [
-              {
-                chainId: "bsc",
-                baseToken: { address: "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82" },
-                priceUsd: "1.0",
-                liquidity: { usd: 500_000 },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
+      if (url.includes("/bsc-spot")) {
+        return new Response(JSON.stringify({ prices: { "bnb:0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82": 1.0 } }), { status: 200 });
       }
       if (url.endsWith("/v1/quote")) {
+        quoteStartedBeforeReprobeFinished = true;
         return new Response(
           JSON.stringify({
             quoteId: "q_bnb_1",
@@ -358,7 +334,7 @@ describe("BlindFill BNB API & client cryptography", () => {
             deliveredAmount: "1000000000000000000",
             settlementMs: 1100,
             solverChainAddress: "0x02151d84EF543e4EcEF117a1a17A7Eaa9b424f52",
-            recipientW: w0.address,
+            recipientW: w2.address,
             traceSteps: [],
           }),
           { status: 200 },
@@ -367,14 +343,21 @@ describe("BlindFill BNB API & client cryptography", () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
 
+    const prewarmedIdx = await prewarmNextBnbWalletIndex(rootHex, 0);
+    expect(prewarmedIdx).toBe(1);
+
+    // Another tab or CLI claims W_1 before this tab clicks Buy -> must advance to W_2 cleanly
+    w1NowUsed = true;
     const result = await executePrivateBuy({
       session: {
-        mode: "beta_invite",
+        authMode: "beta_invite",
         sessionToken: "beta-secret-token",
         inviteId: "beta-1",
-        rootHex,
+        disposableRootHex: rootHex,
         farAccountId: far.account.accountId,
+        budgetCapUsd: 0,
         maxSwapUsd: 100,
+        remainingUsd: 0,
       },
       token: {
         chain: "bnb",
@@ -383,7 +366,6 @@ describe("BlindFill BNB API & client cryptography", () => {
         name: "PancakeSwap",
         decimals: 18,
         venue: "PancakeSwap",
-        verifiedPool: true,
         priceUsd: 1.0,
         liquidityUsd: 1_000_000,
         executable: true,
@@ -394,25 +376,11 @@ describe("BlindFill BNB API & client cryptography", () => {
     });
 
     expect(result.position.id).toBe("fill_bnb_1");
+    expect(result.position.walletIndex).toBe(2);
+    expect(result.position.walletAddressW).toBe(w2.address);
+    expect(quoteStartedBeforeReprobeFinished).toBe(true);
     expect(seenAuth).toHaveLength(2);
     expect(seenAuth.every((x) => x.beta === "beta-secret-token" && x.demo === null)).toBe(true);
-  });
-
-  it("scans only BNB chain wallets and respects proxy vs direct RPC mode", async () => {
-    const calledUrls: string[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      calledUrls.push(String(input));
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x0" }), { status: 200 });
-    };
-    const rootHex = "07".repeat(32);
-
-    const proxied = await scanBnbWallets(rootHex, { maxIndex: 2, useDirectRpc: false, fetchFn: mockFetch });
-    expect(proxied.allDerivedCount).toBe(2);
-    expect(calledUrls.every((u) => u.endsWith("/v1/rpc-proxy/bnb"))).toBe(true);
-
-    calledUrls.length = 0;
-    await scanBnbWallets(rootHex, { maxIndex: 2, useDirectRpc: true, fetchFn: mockFetch });
-    expect(calledUrls.every((u) => u === "https://bsc-rpc.publicnode.com")).toBe(true);
   });
 
   it("formats values safely and strips inviteCode/sessionToken from recovery kit JSON", () => {

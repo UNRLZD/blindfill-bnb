@@ -12,6 +12,8 @@ import {
   fetchRebalanceQuotes,
   fetchSettlementHealth,
   fetchTickers,
+  prewarmNextBnbWalletIndex,
+  prewarmSolverConnection,
   readFarUsdcBalance,
   type CatalogToken,
   type DemoAuthSession,
@@ -197,6 +199,16 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [appMode]);
+
+  // Pre-warm keep-alive TLS connection to Solver on mount + next 0-history wallet index after login/trade
+  useEffect(() => {
+    prewarmSolverConnection();
+  }, []);
+
+  useEffect(() => {
+    if (!session?.disposableRootHex) return;
+    void prewarmNextBnbWalletIndex(session.disposableRootHex, walletIndex);
+  }, [session?.disposableRootHex, walletIndex]);
 
   // Public live market data, Intel TDX attestation, and BNB rebalance routes load immediately without login
   useEffect(() => {

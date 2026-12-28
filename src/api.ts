@@ -20,7 +20,6 @@ import {
   clampSlippageBps,
   computeFittingStealthSplits,
 } from "./lib/buyLimits.js";
-import { loginBetaInvite as loginBetaInviteCore } from "./lib/api.js";
 import {
   PINNED_TDX_APP_ID,
   PINNED_TDX_COMPOSE_HASH,
@@ -935,22 +934,114 @@ export async function loginInvite(inviteCode: string, recoveryKeyOrJson?: string
   };
 }
 
+function generateLocalRootHex(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function loginBetaInvite(inviteCode: string, rootHex?: string): Promise<DemoAuthSession> {
-  const auth = await loginBetaInviteCore(inviteCode, rootHex);
+  const trimmed = inviteCode.trim();
+  if (!trimmed) throw new Error("Beta invite code is required");
+  const candidateRoot = rootHex?.trim().toLowerCase() ?? "";
+  if (candidateRoot && !/^(?:[0-9a-f]{64}|[0-9a-f]{128})$/i.test(candidateRoot)) {
+    throw new Error("Recovery root seed must be 64 or 128 hexadecimal characters");
+  }
+  const resolvedRootHex = candidateRoot || generateLocalRootHex();
+  const far = deriveFarAccount(hexToBytes(resolvedRootHex));
+
+  const chRes = await fetch(`${SOLVER_URL}/v1/beta/challenge`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      inviteCode: trimmed,
+      farAccountId: far.account.accountId,
+      publicKey: far.account.publicKey,
+    }),
+  });
+  const chText = await chRes.text();
+  let ch: {
+    challengeId?: string;
+    inviteId?: string;
+    farAccountId?: string;
+    challenge?: string;
+    expiresAtMs?: number;
+    error?: string;
+  };
+  try {
+    ch = chText ? (JSON.parse(chText) as typeof ch) : {};
+  } catch {
+    throw new SolverApiError(`Beta challenge failed (${chRes.status})`, { status: chRes.status });
+  }
+  if (!chRes.ok || !ch.challengeId || !ch.challenge || !ch.farAccountId) {
+    throw new SolverApiError(ch.error ?? `Beta challenge failed (${chRes.status})`, { status: chRes.status });
+  }
+
+  const expectedChallengeRe = /^blindfill-beta-auth:v1:[^:\s]+:([0-9a-f]{64}):[0-9a-f]{64}:(\d{13,})$/i;
+  if (typeof ch.challenge !== "string" || ch.challenge.trim().startsWith("{")) {
+    throw new Error("Refusing invalid beta login challenge payload");
+  }
+  const chMatch = expectedChallengeRe.exec(ch.challenge.trim());
+  if (!chMatch) {
+    throw new Error("Refusing unrecognized beta login challenge format");
+  }
+  const chAccount = chMatch[1]!.toLowerCase();
+  const chExpiryMs = Number(chMatch[2]);
+  if (
+    chAccount !== far.account.accountId.toLowerCase() ||
+    ch.farAccountId.trim().toLowerCase() !== far.account.accountId.toLowerCase()
+  ) {
+    throw new Error("Refusing beta login challenge for a different account");
+  }
+  if (!Number.isFinite(chExpiryMs) || chExpiryMs <= Date.now()) {
+    throw new Error("Beta login challenge is already expired");
+  }
+
+  const signed = far.signRawPayload(ch.challenge.trim());
+  const verRes = await fetch(`${SOLVER_URL}/v1/beta/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      challengeId: ch.challengeId,
+      signature: signed.signature,
+    }),
+  });
+  const verText = await verRes.text();
+  let sess: {
+    sessionToken?: string;
+    inviteId?: string;
+    farAccountId?: string;
+    maxSwapUsd?: number;
+    isFoundingBeta?: boolean;
+    kolId?: string;
+    expiresAtMs?: number;
+    error?: string;
+  };
+  try {
+    sess = verText ? (JSON.parse(verText) as typeof sess) : {};
+  } catch {
+    throw new SolverApiError(`Beta verify failed (${verRes.status})`, { status: verRes.status });
+  }
+  if (!verRes.ok || !sess.sessionToken || !sess.inviteId || !sess.farAccountId) {
+    throw new SolverApiError(sess.error ?? `Beta verify failed (${verRes.status})`, { status: verRes.status });
+  }
+  if (sess.farAccountId.trim().toLowerCase() !== far.account.accountId.toLowerCase()) {
+    throw new Error("Beta session account mismatch");
+  }
+
   return {
     authMode: "beta_invite",
-    sessionToken: auth.sessionToken,
-    inviteId: auth.inviteId,
-    inviteCode: inviteCode.trim(),
-    disposableRootHex: auth.rootHex,
-    farAccountId: auth.farAccountId,
-    budgetCapUsd: auth.budgetCapUsd ?? 0,
-    maxSwapUsd: auth.maxSwapUsd,
-    remainingUsd: auth.remainingUsd ?? 0,
-    fundedNote: auth.fundedNote,
-    isFoundingBeta: auth.isFoundingBeta,
-    kolId: auth.kolId,
-    expiresAtMs: auth.expiresAtMs,
+    sessionToken: sess.sessionToken,
+    inviteId: sess.inviteId,
+    inviteCode: trimmed,
+    disposableRootHex: resolvedRootHex,
+    farAccountId: sess.farAccountId,
+    budgetCapUsd: 0,
+    maxSwapUsd: Number(sess.maxSwapUsd ?? 0),
+    remainingUsd: 0,
+    isFoundingBeta: Boolean(sess.isFoundingBeta),
+    kolId: sess.kolId,
+    expiresAtMs: sess.expiresAtMs,
   };
 }
 
@@ -1169,6 +1260,21 @@ export async function readFarUsdcBalance(session: DemoAuthSession): Promise<numb
   return Number(hit?.available ?? 0) / 1_000_000;
 }
 
+const PREWARM_WALLET_TTL_MS = 90_000;
+const prewarmedEmptyBnbWallets = new Map<string, { readonly walletIndex: number; readonly address: string; readonly at: number }>();
+
+export function _resetPrewarmedWalletsForTest(): void {
+  prewarmedEmptyBnbWallets.clear();
+}
+
+/** Warms the keep-alive HTTPS connection to the Solver on mount (saves ~700 ms cold TLS on first Buy). */
+export function prewarmSolverConnection(): void {
+  if (typeof fetch !== "function") return;
+  void fetch(`${SOLVER_URL}/healthz`, { method: "GET", cache: "no-store", signal: AbortSignal.timeout(4_000) }).catch(
+    () => {},
+  );
+}
+
 async function isBnbWalletEmpty(address: string): Promise<boolean | null> {
   try {
     const rpcUrl = `${SOLVER_URL}/v1/rpc-proxy/bnb`;
@@ -1185,6 +1291,36 @@ async function isBnbWalletEmpty(address: string): Promise<boolean | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Background pre-probe for the next 0-history BNB wallet W_i so clicking Buy resolves in 0 ms
+ * instead of waiting ~300–600 ms on a serial RPC loop.
+ */
+export async function prewarmNextBnbWalletIndex(rootHex: string, startIndex: number): Promise<number | null> {
+  if (!rootHex || !Number.isInteger(startIndex) || startIndex < 0) return null;
+  const cacheKey = `${rootHex.slice(0, 16)}:${startIndex}`;
+  const existing = prewarmedEmptyBnbWallets.get(cacheKey);
+  if (existing && Date.now() - existing.at < PREWARM_WALLET_TTL_MS) {
+    return existing.walletIndex;
+  }
+  try {
+    const root = hexToBytes(rootHex);
+    let idx = startIndex;
+    for (let probe = 0; probe < 12; probe++) {
+      const w = deriveFreshWallet(root, "bnb", idx);
+      const empty = await isBnbWalletEmpty(w.address);
+      if (empty === null) return null;
+      if (empty) {
+        prewarmedEmptyBnbWallets.set(cacheKey, { walletIndex: idx, address: w.address, at: Date.now() });
+        return idx;
+      }
+      idx += 1;
+    }
+  } catch {
+    // Non-fatal: Buy path falls back to inline probe cleanly
+  }
+  return null;
 }
 
 const ORACLE_CACHE_TTL_MS = 20_000;
@@ -1267,13 +1403,34 @@ export async function executePrivateBuy(params: {
   const root = hexToBytes(session.disposableRootHex);
   const far = deriveFarAccount(root);
   let walletIndex = params.walletIndex;
+  const cacheKey = `${session.disposableRootHex.slice(0, 16)}:${params.walletIndex}`;
+  const prewarmed = prewarmedEmptyBnbWallets.get(cacheKey);
   let w = deriveFreshWallet(root, "bnb", walletIndex);
-  // Skip already-used W_i addresses (e.g. after clearing browser storage or switching devices).
-  for (let probe = 0; probe < 12; probe++) {
-    const empty = await isBnbWalletEmpty(w.address);
-    if (empty === null || empty) break;
-    walletIndex += 1;
+  let walletProbePromise: Promise<void>;
+  if (prewarmed && Date.now() - prewarmed.at < PREWARM_WALLET_TTL_MS && prewarmed.walletIndex >= params.walletIndex) {
+    walletIndex = prewarmed.walletIndex;
     w = deriveFreshWallet(root, "bnb", walletIndex);
+    prewarmedEmptyBnbWallets.delete(cacheKey);
+    // Overlap a fresh emptiness verification IN PARALLEL with client.quote() (0 ms added latency,
+    // prevents cross-tab or CLI reuse of W_i inside the pre-warm window).
+    walletProbePromise = (async () => {
+      for (let probe = 0; probe < 12; probe++) {
+        const empty = await isBnbWalletEmpty(w.address);
+        if (empty === null || empty) break;
+        walletIndex += 1;
+        w = deriveFreshWallet(root, "bnb", walletIndex);
+      }
+    })();
+  } else {
+    // Run the empty-wallet probe in parallel with client.quote() since W_i is only needed at client.fill().
+    walletProbePromise = (async () => {
+      for (let probe = 0; probe < 12; probe++) {
+        const empty = await isBnbWalletEmpty(w.address);
+        if (empty === null || empty) break;
+        walletIndex += 1;
+        w = deriveFreshWallet(root, "bnb", walletIndex);
+      }
+    })();
   }
   const rail = new ConfidentialIntentsRail({
     baseUrl: `${SOLVER_URL}/v1/rail`,
@@ -1283,6 +1440,21 @@ export async function executePrivateBuy(params: {
 
   const steps: TraceStep[] = [];
   const t0 = performance.now();
+  const tQ = performance.now();
+  const [quote] = await Promise.all([
+    client.quote({
+      chain: "bnb",
+      side: "buy",
+      tokenIn: FAR_USDC,
+      tokenOut: token.address,
+      amountIn: String(Math.round(usdAmount * 1_000_000)),
+      slippageBps: effectiveSlippageBps,
+      userFarId: far.account.accountId,
+      builderCode: "unrlzd-bnb",
+      builderFeeBps: 0,
+    }),
+    walletProbePromise,
+  ]);
   steps.push({
     step: "derive-w",
     label: `Derived fresh 0-history BNB wallet W_${walletIndex}`,
@@ -1290,19 +1462,6 @@ export async function executePrivateBuy(params: {
     detail: `${w.address} (${w.path})`,
   });
   cb.onTraceUpdate([...steps]);
-
-  const tQ = performance.now();
-  const quote = await client.quote({
-    chain: "bnb",
-    side: "buy",
-    tokenIn: FAR_USDC,
-    tokenOut: token.address,
-    amountIn: String(Math.round(usdAmount * 1_000_000)),
-    slippageBps: effectiveSlippageBps,
-    userFarId: far.account.accountId,
-    builderCode: "unrlzd-bnb",
-    builderFeeBps: 0,
-  });
   const signedPayUsd = Number(BigInt(quote.payAmount)) / 1_000_000;
   if (!Number.isFinite(signedPayUsd) || Math.abs(signedPayUsd - quote.payAmountUsd) > 0.01) {
     throw new Error(
@@ -1368,6 +1527,8 @@ export async function executePrivateBuy(params: {
   cb.onTraceUpdate([...steps], payloadToSign);
 
   cb.onWalletAttempted?.(walletIndex);
+  // Pre-warm the next wallet index in the background so consecutive buys hit 0 ms wallet resolution.
+  void prewarmNextBnbWalletIndex(session.disposableRootHex, walletIndex + 1);
   let fill: SolverFillResponse;
   try {
     fill = await client.fill({

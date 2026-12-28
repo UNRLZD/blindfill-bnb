@@ -5,7 +5,7 @@ import { Pane } from "../look/Glass.js";
 import type { CatalogToken } from "../api.js";
 import { ContractTail, CurveChip, TokenAvatar } from "./TokenIdentity.js";
 import { matchesBnbVenue, matchesTokenQuery, prioritizeCurves, type BnbVenueFilter } from "../lib/launchpad.js";
-import { lookupBep20Token } from "../lib/api.js";
+import { lookupBep20Token } from "../lib/bnbLookup.js";
 import "../styles/poc.css";
 
 export { matchesBnbVenue, type BnbVenueFilter } from "../lib/launchpad.js";

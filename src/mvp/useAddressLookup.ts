@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { type CatalogToken } from "../api.js";
-import { lookupBep20Token } from "../lib/api.js";
+import { lookupBep20Token } from "../lib/bnbLookup.js";
 
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 

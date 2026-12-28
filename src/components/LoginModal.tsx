@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, KeyRound, Upload, X } from "lucide-react";
 import { loginInvite, type DemoAuthSession } from "../api.js";
 import { formatUserError } from "../lib/formatError.js";
 import "../styles/poc.css";
@@ -11,15 +11,21 @@ export function LoginModal(props: {
   readonly onAuthenticated: (s: DemoAuthSession) => void;
 }) {
   const [code, setCode] = useState("");
+  const [recoveryKey, setRecoveryKey] = useState("");
+  const [showImport, setShowImport] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
 
   useEffect(() => {
     if (!props.open) return;
     setError(null);
+    setRecoveryKey("");
+    setShowImport(false);
     const frameId = requestAnimationFrame(() => inputRef.current?.focus());
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseRef.current();
@@ -33,6 +39,19 @@ export function LoginModal(props: {
 
   if (!props.open) return null;
 
+  async function handleFilePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setRecoveryKey(content.trim());
+      setError(null);
+    } catch {
+      setError("Could not read that recovery file.");
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading) return;
@@ -43,12 +62,19 @@ export function LoginModal(props: {
     setLoading(true);
     setError(null);
     try {
-      const session = await loginInvite(code.trim());
+      const session = await loginInvite(code.trim(), showImport ? recoveryKey : undefined);
       setCode("");
+      setRecoveryKey("");
+      setShowImport(false);
       props.onAuthenticated(session);
       props.onClose();
     } catch (err) {
-      setError(formatUserError(err).message);
+      const msg = formatUserError(err).message;
+      setError(msg);
+      if (/already linked to a different browser/i.test(msg)) {
+        setShowImport(true);
+        requestAnimationFrame(() => keyInputRef.current?.focus());
+      }
     } finally {
       setLoading(false);
     }
@@ -115,6 +141,48 @@ export function LoginModal(props: {
               {!loading && <ArrowRight size={14} strokeWidth={2.2} aria-hidden="true" />}
             </button>
           </div>
+          {showImport && (
+            <div className="eg-cmd-bar eg-key-bar">
+              <KeyRound className="eg-cmd-ico" size={15} strokeWidth={1.8} aria-hidden="true" />
+              <input
+                ref={keyInputRef}
+                className="eg-cmd-input"
+                type="text"
+                name="session-recovery-key"
+                placeholder="Paste session key or recovery JSON"
+                value={recoveryKey}
+                onChange={(e) => {
+                  setRecoveryKey(e.target.value);
+                  setError(null);
+                }}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-form-type="other"
+                aria-label="Session key or recovery kit JSON"
+                data-testid="login-recovery-key-input"
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleFilePick}
+                hidden
+              />
+              <button
+                type="button"
+                className="eg-key-file"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Load Sovereign Recovery Kit JSON file"
+              >
+                <Upload size={13} strokeWidth={2} aria-hidden="true" />
+                <span>.json</span>
+              </button>
+            </div>
+          )}
           {error ? (
             <p className="eg-cmd-note eg-error" role="alert" data-testid="login-modal-error">
               {error}
@@ -130,6 +198,22 @@ export function LoginModal(props: {
               </span>
             </p>
           )}
+          <button
+            type="button"
+            className="eg-key-toggle"
+            data-testid="login-import-key-toggle"
+            onClick={() => {
+              setShowImport((v) => {
+                const next = !v;
+                if (!next) setRecoveryKey("");
+                else requestAnimationFrame(() => keyInputRef.current?.focus());
+                return next;
+              });
+              setError(null);
+            }}
+          >
+            {showImport ? "Hide session key import" : "Moving an invite from another browser? Import session key"}
+          </button>
         </form>
 
         <div className="login-modal-foot">

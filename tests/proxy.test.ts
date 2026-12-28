@@ -193,13 +193,20 @@ describe("Cloudflare Pages edge proxy allowlist", () => {
     );
 
     const res = await onRequest({
-      request: new Request("https://bnb.unrealized.trade/api/v1/stream?chain=bnb&address=0x1&tf=5m"),
+      request: new Request("https://bnb.unrealized.trade/api/v1/fills/sq_test_1/events"),
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
     expect(res.headers.get("cache-control")).toBe("no-cache, no-transform");
     expect(res.headers.get("x-accel-buffering")).toBe("no");
     expect(await res.text()).toBe(sseChunk);
+
+    const standby = await onRequest({
+      request: new Request("https://bnb.unrealized.trade/api/v1/stream?chain=bnb&address=0x1&tf=5m"),
+    });
+    expect(standby.status).toBe(200);
+    expect(standby.headers.get("x-accel-buffering")).toBe("no");
+    expect(await standby.text()).toBe(": standby\n\n");
   });
 
   it("rejects oversized POST payloads with 413 and returns 502 when upstream fails", async () => {
@@ -239,10 +246,17 @@ describe("Cloudflare Pages edge proxy allowlist", () => {
     expect(mutatingRpc.status).toBe(403);
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    const badLogo = await onRequest({
+    const disallowedLogo = await onRequest({
       request: new Request("https://bnb.unrealized.trade/api/v1/logo-proxy?url=https%3A%2F%2Fevil.test%2Fx.svg"),
     });
-    expect(badLogo.status).toBe(502);
+    expect(disallowedLogo.status).toBe(403);
+
+    const badSvgLogo = await onRequest({
+      request: new Request(
+        "https://bnb.unrealized.trade/api/v1/logo-proxy?url=https%3A%2F%2Fstatic.four.meme%2Fmarket%2Fx.svg",
+      ),
+    });
+    expect(badSvgLogo.status).toBe(502);
 
     fetchSpy.mockResolvedValueOnce(
       new Response("ok", { status: 200, headers: { "content-type": "text/plain" } }),

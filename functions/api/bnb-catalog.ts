@@ -6,7 +6,6 @@ import {
 } from "../../src/lib/bnbCatalogSeeds";
 import { fetchExternalJsonWithBackoff, fetchGeckoJson, type GeckoEnv } from "./_gecko";
 
-const SOLVER_TOKENS_URL = "https://solver.unrealized.trade/v1/tokens";
 const DEXSCREENER_BSC_TOKENS_URL = "https://api.dexscreener.com/tokens/v1/bsc";
 const FOURMEME_TOKEN_URL = "https://four.meme/meme-api/v1/private/token/get/v2?address=";
 
@@ -100,49 +99,6 @@ function cleanIconUrl(raw: unknown): string | undefined {
   if (!trimmed || !trimmed.startsWith("https://")) return undefined;
   if (/missing\.png/i.test(trimmed)) return undefined;
   return trimmed;
-}
-
-async function safeFetchJson<T>(url: string, timeoutMs = 4_500): Promise<T | null> {
-  try {
-    const r = await fetch(url, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!r.ok) return null;
-    return (await r.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchSolverBnbTokens(): Promise<EnrichedBnbToken[]> {
-  const j = await safeFetchJson<{ tokens?: ReadonlyArray<Record<string, unknown>> }>(SOLVER_TOKENS_URL, 5_000);
-  if (!j?.tokens) return [];
-  const out: EnrichedBnbToken[] = [];
-  for (const raw of j.tokens) {
-    if (raw.chain !== "bnb") continue;
-    const address = typeof raw.address === "string" ? raw.address.trim().toLowerCase() : "";
-    if (!EVM_ADDR_RE.test(address)) continue;
-    out.push({
-      chain: "bnb",
-      address,
-      symbol: typeof raw.symbol === "string" && raw.symbol.trim() ? raw.symbol.trim() : "TOKEN",
-      name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "Token",
-      decimals: typeof raw.decimals === "number" && Number.isFinite(raw.decimals) ? raw.decimals : 18,
-      priceUsd: num(raw.priceUsd),
-      liquidityUsd: num(raw.liquidityUsd),
-      vol24hUsd: raw.vol24hUsd != null ? num(raw.vol24hUsd) : undefined,
-      mcapUsd: raw.mcapUsd != null ? num(raw.mcapUsd) : undefined,
-      change5mPct: optNum(raw.change5mPct),
-      change24hPct: optNonZeroNum(raw.change24hPct),
-      icon: cleanIconUrl(raw.icon),
-      venue: typeof raw.venue === "string" && raw.venue.trim() ? raw.venue.trim() : "PancakeSwap",
-      bondingProgressPct: typeof raw.bondingProgressPct === "number" ? raw.bondingProgressPct : undefined,
-      verifiedPool: Boolean(raw.verifiedPool),
-      executable: raw.executable !== false,
-    });
-  }
-  return out;
 }
 
 function parseGeckoPools(j: GeckoPoolResponse | null): EnrichedBnbToken[] {
@@ -452,8 +408,7 @@ async function enrichTokensMetadata(
 }
 
 export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedBnbToken[]> {
-  const [solverTokens, seedBatch, trend1, trend2, vol1, vol2, vol3, vol4, vol5, fm1] = await Promise.all([
-    fetchSolverBnbTokens(),
+  const [seedBatch, trend1, trend2, vol1, vol2, vol3, vol4, vol5, fm1] = await Promise.all([
     fetchSeedBatch(env),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/trending_pools?include=base_token&page=1", env, 4_500),
     fetchGeckoJson<GeckoPoolResponse>("/networks/bsc/trending_pools?include=base_token&page=2", env, 4_500),
@@ -467,14 +422,6 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
 
   const byAddr = new Map<string, EnrichedBnbToken>();
   const seenDiscoveredSym = new Set<string>();
-
-  for (const t of solverTokens) {
-    byAddr.set(t.address, {
-      ...t,
-      icon: t.icon ?? VERIFIED_FOURMEME_ICON_FALLBACKS[t.address],
-      venue: VERIFIED_FLAP_ADDR_SET.has(t.address) && t.venue !== "Four.meme" ? "Flap" : t.venue,
-    });
-  }
 
   const geckoExtra = [
     ...parseGeckoPools(trend1),

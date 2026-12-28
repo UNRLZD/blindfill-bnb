@@ -6,6 +6,7 @@ import {
   upstreamRetryAfterSec,
   type GeckoEnv,
 } from "./_gecko";
+import { buildEnrichedBnbCatalog } from "./bnb-catalog";
 
 const UPSTREAM_ORIGIN = "https://solver.unrealized.trade";
 const MAX_POST_BODY_BYTES = 262_144;
@@ -49,6 +50,7 @@ const FORWARDED_REQUEST_HEADERS: readonly string[] = [
   "authorization",
   "x-demo-token",
   "x-beta-token",
+  "x-blindfill-pass",
   "accept",
   "last-event-id",
 ];
@@ -365,12 +367,14 @@ function isCleanPathSyntax(path: string): boolean {
  * Blocks admin routes, demo pause, non-BNB RPC proxies, unsupported HTTP methods,
  * path traversals, and encoded slashes fail-closed.
  */
+const FILL_STATUS_PATH_RE = /^\/v1\/fills\/[A-Za-z0-9_-]{3,80}(?:\/events)?$/;
+
 export function isAllowedProxyRequest(method: string, normalizedPath: string): boolean {
   if (typeof method !== "string" || typeof normalizedPath !== "string") return false;
   if (!isCleanPathSyntax(normalizedPath)) return false;
 
   const upper = method.toUpperCase();
-  if (upper === "GET") return ALLOWED_GET_PATHS.has(normalizedPath);
+  if (upper === "GET") return ALLOWED_GET_PATHS.has(normalizedPath) || FILL_STATUS_PATH_RE.test(normalizedPath);
   if (upper === "POST") return ALLOWED_POST_PATHS.has(normalizedPath);
   return false;
 }
@@ -422,12 +426,163 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     return jsonError(403, "Forbidden");
   }
 
-  // Edge-cached market proxies (no upstream solver call, zero visitor-IP leaks)
+  // Edge-cached market proxies (ZERO calls to solver.unrealized.trade; zero visitor-IP leaks)
   if (method === "GET" && target.path === "/bsc-spot") {
     return handleBscSpot(target.search);
   }
   if (method === "GET" && target.path === "/bsc-token-lookup") {
     return handleBscTokenLookup(target.search);
+  }
+  if (method === "GET" && target.path === "/v1/tokens") {
+    const tokens = await buildEnrichedBnbCatalog(context.env);
+    return new Response(JSON.stringify({ tokens }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "public, max-age=60, s-maxage=120, stale-while-revalidate=300",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+  if (method === "GET" && target.path === "/v1/rebalance-quotes") {
+    return new Response(JSON.stringify({ routes: [] }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "public, max-age=60",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+  if (method === "GET" && target.path === "/v1/tickers") {
+    const tickers: Array<{ symbol: string; priceUsd: number; change24hPct: number }> = [];
+    try {
+      const r = await fetch("https://1click.chaindefuser.com/v0/tokens", {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(4_500),
+      });
+      if (r.ok) {
+        const list = (await r.json()) as Array<{ assetId?: string; price?: number }>;
+        const want: Record<string, string> = {
+          "nep141:bnb.omdep.near": "BNB",
+          "nep141:sol.omft.near": "SOL",
+          "nep141:base.omft.near": "ETH",
+          "nep141:wrap.near": "NEAR",
+        };
+        for (const row of list) {
+          const sym = row.assetId ? want[row.assetId] : undefined;
+          if (sym && typeof row.price === "number" && Number.isFinite(row.price) && row.price > 0) {
+            tickers.push({ symbol: sym, priceUsd: row.price, change24hPct: 0 });
+          }
+        }
+      }
+    } catch {}
+    return new Response(JSON.stringify({ tickers }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+  if (method === "GET" && target.path === "/v1/stream") {
+    return new Response(": standby\n\n", {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        "x-accel-buffering": "no",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+  if (method === "GET" && target.path === "/v1/candles") {
+    const qs = new URLSearchParams(target.search.replace(/^\?/, ""));
+    const chain = (qs.get("chain") ?? "").toLowerCase();
+    const addr = qs.get("address")?.trim() ?? "";
+    const tf = qs.get("tf")?.trim() ?? "5m";
+    if (chain !== "bnb" || !EVM_ADDR_RE.test(addr)) {
+      return new Response(JSON.stringify({ candles: [] }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    const bars = await fetchBscFallbackCandles(addr, tf, context.env);
+    if (bars.length === 0 && isUpstreamRateLimited("gecko")) {
+      return new Response(JSON.stringify({ candles: [], error: "Rate limited" }), {
+        status: 429,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "retry-after": String(upstreamRetryAfterSec("gecko")),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    return new Response(JSON.stringify({ candles: bars }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": bars.length > 0
+          ? "public, max-age=15, s-maxage=30, stale-while-revalidate=60"
+          : "no-store",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+  if (method === "GET" && target.path === "/v1/token-insights") {
+    const qs = new URLSearchParams(target.search.replace(/^\?/, ""));
+    const chain = (qs.get("chain") ?? "").toLowerCase();
+    const addr = qs.get("address")?.trim() ?? "";
+    if (chain !== "bnb" || !EVM_ADDR_RE.test(addr)) {
+      return new Response(JSON.stringify({ insights: null }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    const insights = await fetchBscFallbackInsights(addr, context.env);
+    if (!insights && (isUpstreamRateLimited("dexscreener") || isUpstreamRateLimited("gecko"))) {
+      return new Response(JSON.stringify({ insights: null, error: "Rate limited" }), {
+        status: 429,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "retry-after": String(
+            Math.max(upstreamRetryAfterSec("dexscreener"), upstreamRetryAfterSec("gecko")),
+          ),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    return new Response(JSON.stringify(insights ?? { insights: null }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": insights
+          ? "public, max-age=20, s-maxage=30, stale-while-revalidate=60"
+          : "no-store",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
   }
 
   // Serve allowlisted public token-CDN logos directly from the Cloudflare edge
@@ -488,6 +643,7 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
         return jsonError(502, "Logo CDN unreachable");
       }
     }
+    return jsonError(403, "Logo host not allowlisted");
   }
 
   let body: ArrayBuffer | undefined;
@@ -551,174 +707,15 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     return jsonError(502, "Unexpected upstream redirect");
   }
 
-  if (target.path === "/v1/logo-proxy" && upstreamRes.ok) {
-    const ct = upstreamRes.headers.get("content-type") ?? "";
-    if (!ALLOWED_LOGO_CONTENT_TYPE_RE.test(ct)) {
-      return jsonError(502, "Unsupported image content type");
+  if (target.path.endsWith("/events") && upstreamRes.ok) {
+    if (!outHeaders.has("content-type")) {
+      outHeaders.set("content-type", "text/event-stream; charset=utf-8");
     }
+    outHeaders.set("cache-control", "no-cache, no-transform");
+    outHeaders.set("x-accel-buffering", "no");
   }
 
-  if (target.path === "/v1/stream") {
-    if (upstreamRes.ok) {
-      if (!outHeaders.has("content-type")) {
-        outHeaders.set("content-type", "text/event-stream; charset=utf-8");
-      }
-      outHeaders.set("cache-control", "no-cache, no-transform");
-      outHeaders.set("x-accel-buffering", "no");
-      return new Response(upstreamRes.body, {
-        status: upstreamRes.status,
-        headers: outHeaders,
-      });
-    }
-    if (upstreamRes.status === 404) {
-      // Non-solver BSC tokens (e.g. Flap / pasted BEP-20) gracefully fall back to REST polling without 404 console spam
-      return new Response(": standby\n\n", {
-        status: 200,
-        headers: {
-          "content-type": "text/event-stream; charset=utf-8",
-          "cache-control": "no-cache, no-transform",
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; sandbox",
-        },
-      });
-    }
-  }
-
-  // Edge fallback for live BSC candles & token insights on expanded Flap / PancakeSwap / pasted BEP-20 tokens
-  if (method === "GET" && target.path === "/v1/candles") {
-    const qs = new URLSearchParams(target.search.replace(/^\?/, ""));
-    const chain = (qs.get("chain") ?? "").toLowerCase();
-    const addr = qs.get("address")?.trim() ?? "";
-    const tf = qs.get("tf")?.trim() ?? "5m";
-    if (chain === "bnb" && EVM_ADDR_RE.test(addr)) {
-      let needFallback = !upstreamRes.ok;
-      let upstreamText: string | null = null;
-      if (upstreamRes.ok) {
-        upstreamText = await upstreamRes.text();
-        try {
-          const parsed = JSON.parse(upstreamText) as { candles?: unknown[] };
-          if (!Array.isArray(parsed.candles) || parsed.candles.length === 0) {
-            needFallback = true;
-          }
-        } catch {
-          needFallback = true;
-        }
-      }
-      if (needFallback) {
-        const fallbackBars = await fetchBscFallbackCandles(addr, tf, context.env);
-        if (fallbackBars.length === 0 && isUpstreamRateLimited("gecko")) {
-          return new Response(JSON.stringify({ candles: [], error: "Rate limited" }), {
-            status: 429,
-            headers: {
-              "content-type": "application/json; charset=utf-8",
-              "retry-after": String(upstreamRetryAfterSec("gecko")),
-              "cache-control": "no-store",
-              "x-content-type-options": "nosniff",
-              "content-security-policy": "default-src 'none'; sandbox",
-            },
-          });
-        }
-        return new Response(JSON.stringify({ candles: fallbackBars }), {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": fallbackBars.length > 0
-              ? "public, max-age=15, s-maxage=30, stale-while-revalidate=60"
-              : "no-store",
-            "x-content-type-options": "nosniff",
-            "content-security-policy": "default-src 'none'; sandbox",
-          },
-        });
-      }
-      return new Response(upstreamText, { status: upstreamRes.status, headers: outHeaders });
-    }
-  }
-
-  if (method === "GET" && target.path === "/v1/token-insights") {
-    const qs = new URLSearchParams(target.search.replace(/^\?/, ""));
-    const chain = (qs.get("chain") ?? "").toLowerCase();
-    const addr = qs.get("address")?.trim() ?? "";
-    if (chain === "bnb" && EVM_ADDR_RE.test(addr)) {
-      if (upstreamRes.status === 404 || !upstreamRes.ok) {
-        const fallbackInsights = await fetchBscFallbackInsights(addr, context.env);
-        if (!fallbackInsights && (isUpstreamRateLimited("dexscreener") || isUpstreamRateLimited("gecko"))) {
-          return new Response(JSON.stringify({ insights: null, error: "Rate limited" }), {
-            status: 429,
-            headers: {
-              "content-type": "application/json; charset=utf-8",
-              "retry-after": String(
-                Math.max(upstreamRetryAfterSec("dexscreener"), upstreamRetryAfterSec("gecko")),
-              ),
-              "cache-control": "no-store",
-              "x-content-type-options": "nosniff",
-              "content-security-policy": "default-src 'none'; sandbox",
-            },
-          });
-        }
-        return new Response(JSON.stringify(fallbackInsights ?? { insights: null }), {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": fallbackInsights
-              ? "public, max-age=20, s-maxage=30, stale-while-revalidate=60"
-              : "no-store",
-            "x-content-type-options": "nosniff",
-            "content-security-policy": "default-src 'none'; sandbox",
-          },
-        });
-      }
-      // Solver returned 200: if insights is null/empty OR recentTrades is empty, enrich on the edge
-      const rawText = await upstreamRes.text();
-      try {
-        const parsed = JSON.parse(rawText) as { insights?: Record<string, unknown> | null; recentTrades?: unknown[] };
-        const rec = "insights" in parsed ? parsed.insights : parsed;
-        if (!rec || typeof rec !== "object" || Object.keys(rec).length === 0) {
-          const fallbackInsights = await fetchBscFallbackInsights(addr, context.env);
-          if (!fallbackInsights && (isUpstreamRateLimited("dexscreener") || isUpstreamRateLimited("gecko"))) {
-            return new Response(JSON.stringify({ insights: null, error: "Rate limited" }), {
-              status: 429,
-              headers: {
-                "content-type": "application/json; charset=utf-8",
-                "retry-after": String(
-                  Math.max(upstreamRetryAfterSec("dexscreener"), upstreamRetryAfterSec("gecko")),
-                ),
-                "cache-control": "no-store",
-                "x-content-type-options": "nosniff",
-                "content-security-policy": "default-src 'none'; sandbox",
-              },
-            });
-          }
-          return new Response(JSON.stringify(fallbackInsights ?? { insights: null }), {
-            status: 200,
-            headers: {
-              "content-type": "application/json; charset=utf-8",
-              "cache-control": fallbackInsights
-                ? "public, max-age=20, s-maxage=30, stale-while-revalidate=60"
-                : "no-store",
-              "x-content-type-options": "nosniff",
-              "content-security-policy": "default-src 'none'; sandbox",
-            },
-          });
-        }
-        const trades = Array.isArray((rec as Record<string, unknown>).recentTrades)
-          ? (rec as Record<string, unknown>).recentTrades as unknown[]
-          : [];
-        if (trades.length === 0) {
-          const liveTrades = await fetchGeckoTrades("bsc", addr, context.env, 40);
-          if (liveTrades.length > 0) {
-            (rec as Record<string, unknown>).recentTrades = liveTrades;
-            outHeaders.delete("etag");
-            return new Response(JSON.stringify(parsed), { status: 200, headers: outHeaders });
-          }
-        }
-      } catch {
-        // Fall through with original text
-      }
-      return new Response(rawText, { status: upstreamRes.status, headers: outHeaders });
-    }
-  }
-
-  if (target.path !== "/v1/logo-proxy" && !outHeaders.has("cache-control")) {
+  if (!outHeaders.has("cache-control")) {
     outHeaders.set("cache-control", "no-store");
   }
 

@@ -16,6 +16,8 @@ export const VERIFIED_FLAP_ADDRS: readonly string[] = [
 ];
 
 export const VERIFIED_PCS_MEME_ADDRS: readonly string[] = [
+  "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82", // CAKE
+  "0x000ae314e2a2172a039b26378814c252734f556a", // ASTER
   "0xfb5b838b6cfeedc2873ab27866079ac55363d37e", // FLOKI
   "0xc748673057861a797275cd8a068abb95a902e8de", // BabyDoge
   "0x0df0587216a4a1bb7d5082fdc491d93d2dd4b413", // Cheems

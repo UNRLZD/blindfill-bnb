@@ -86,7 +86,8 @@ export function LoginModal(props: {
             <input
               ref={inputRef}
               className="eg-cmd-input num"
-              type="password"
+              type="text"
+              name="invite-code"
               placeholder="Enter invite code"
               value={code}
               onChange={(e) => {
@@ -94,6 +95,12 @@ export function LoginModal(props: {
                 setError(null);
               }}
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
               aria-label="Invite code"
               data-testid="login-code-input"
             />

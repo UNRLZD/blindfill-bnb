@@ -1347,7 +1347,8 @@ export async function executePrivateBuy(params: {
   let movedTotal = 0n;
   for (const act of parsedPay.intents ?? []) {
     for (const [tokKey, v] of Object.entries(act.tokens ?? {})) {
-      if (tokKey !== FAR_USDC) {
+      const imtMatch = /^imt:[a-zA-Z0-9_-]+:(.+)$/.exec(tokKey);
+      if (tokKey !== FAR_USDC && imtMatch?.[1] !== FAR_USDC) {
         throw new Error(`Local check refused unexpected token "${tokKey}" in private payment intent`);
       }
       movedTotal += BigInt(v);

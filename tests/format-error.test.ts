@@ -109,4 +109,21 @@ describe.each(IMPLEMENTATIONS)("formatUserError (%s)", (_name, formatUserError) 
     const delayedRefunds = new Error("Refunds are delayed");
     expect(formatUserError(delayedRefunds).code).not.toBe("REFUNDED");
   });
+
+  it("sanitizes raw pre-sign local check errors and imt hashes so raw internal strings never spill in UI", () => {
+    const res = formatUserError(
+      new Error(
+        'Local check refused unexpected token "imt:51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a1234567890abcdef12:nep141:usdc" in private payment intent',
+      ),
+    );
+    expect(res.code).toBe("LOCAL_SAFETY_CHECK");
+    expect(res.stage).toBe("vault");
+    expect(res.message).not.toContain("imt:");
+    expect(res.message).toContain("No funds were moved");
+
+    const strayHash = formatUserError(
+      new Error("Unexpected upstream ref imt:51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a1234567890abcdef12:foo"),
+    );
+    expect(strayHash.message).not.toContain("51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a");
+  });
 });

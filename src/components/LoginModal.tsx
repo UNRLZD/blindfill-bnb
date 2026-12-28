@@ -70,10 +70,12 @@ export function LoginModal(props: {
       props.onClose();
     } catch (err) {
       const msg = formatUserError(err).message;
-      setError(msg);
       if (/already linked to a different browser/i.test(msg)) {
         setShowImport(true);
+        setError("Linked to another browser — paste your session key or load backup .json below.");
         requestAnimationFrame(() => keyInputRef.current?.focus());
+      } else {
+        setError(msg);
       }
     } finally {
       setLoading(false);
@@ -112,21 +114,15 @@ export function LoginModal(props: {
             <input
               ref={inputRef}
               className="eg-cmd-input num"
-              type="text"
-              name="invite-code"
+              type="password"
+              name="password"
               placeholder="Enter invite code"
               value={code}
               onChange={(e) => {
                 setCode(e.target.value);
                 setError(null);
               }}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-form-type="other"
+              autoComplete="current-password"
               aria-label="Invite code"
               data-testid="login-code-input"
             />
@@ -198,22 +194,6 @@ export function LoginModal(props: {
               </span>
             </p>
           )}
-          <button
-            type="button"
-            className="eg-key-toggle"
-            data-testid="login-import-key-toggle"
-            onClick={() => {
-              setShowImport((v) => {
-                const next = !v;
-                if (!next) setRecoveryKey("");
-                else requestAnimationFrame(() => keyInputRef.current?.focus());
-                return next;
-              });
-              setError(null);
-            }}
-          >
-            {showImport ? "Hide session key import" : "Moving an invite from another browser? Import session key"}
-          </button>
         </form>
 
         <div className="login-modal-foot">

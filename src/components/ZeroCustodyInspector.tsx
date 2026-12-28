@@ -332,31 +332,39 @@ export function ZeroCustodyInspector(props: {
             </>
           )}
 
-          {far && props.session?.disposableRootHex && /^[0-9a-f]{64}$/i.test(props.session.disposableRootHex.trim()) && (
-            <button
-              type="button"
-              className="zc-drawer-btn"
-              data-testid="inspector-copy-session-key-btn"
-              onClick={() => copyValue("session-key", props.session!.disposableRootHex.trim(), "Session key (keep private)")}
-            >
-              <span>{copiedKey === "session-key" ? "Session key copied" : "Copy session key (move browser)"}</span>
-              {copiedKey === "session-key" ? (
-                <Check size={15} strokeWidth={2.2} aria-hidden="true" />
-              ) : (
-                <Copy size={15} strokeWidth={2} aria-hidden="true" />
-              )}
-            </button>
-          )}
           {far && (
-            <button
-              type="button"
-              className="zc-drawer-btn"
-              data-testid="inspector-export-recovery-btn"
-              onClick={exportRecoveryKit}
-            >
-              <span>Export Sovereign Recovery Kit (.json)</span>
-              <Download size={15} strokeWidth={2} aria-hidden="true" />
-            </button>
+            <div className="zc-portability">
+              <div className="zc-port-head">
+                <strong>Session Backup</strong>
+                <span>Move to another browser</span>
+              </div>
+              <div className="zc-port-btns">
+                {props.session?.disposableRootHex && /^[0-9a-f]{64}$/i.test(props.session.disposableRootHex.trim()) && (
+                  <button
+                    type="button"
+                    className={`zc-port-btn${copiedKey === "session-key" ? " is-copied" : ""}`}
+                    data-testid="inspector-copy-session-key-btn"
+                    onClick={() => copyValue("session-key", props.session!.disposableRootHex.trim(), "Session key (keep private)")}
+                  >
+                    {copiedKey === "session-key" ? (
+                      <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+                    ) : (
+                      <Copy size={13} strokeWidth={2} aria-hidden="true" />
+                    )}
+                    <span>{copiedKey === "session-key" ? "Copied" : "Copy Key"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="zc-port-btn"
+                  data-testid="inspector-export-recovery-btn"
+                  onClick={exportRecoveryKit}
+                >
+                  <Download size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>Backup .json</span>
+                </button>
+              </div>
+            </div>
           )}
           <button
             type="button"

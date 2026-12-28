@@ -189,7 +189,8 @@ describe("UNRLZD BlindFill BNB UI", () => {
     );
 
     expect(html).toContain("BNB Chain Wallet #1");
-    expect(html).toContain("Export Sovereign Recovery Kit (.json)");
+    expect(html).toContain("Copy Key");
+    expect(html).toContain("Backup .json");
     expect(html).toContain("Proxy RPC");
     expect(html).toContain("Direct BSC RPC");
     expect(html).toContain("RTMR3");

@@ -75,6 +75,60 @@ const CLOUDFLARE_DOWN_RE = /\b(?:cloudflare|web server is down|origin is unreach
 const QUOTING_UNAVAILABLE_RE = /quoting for this pair is not available/i;
 const ONECLICK_CONTEXT_RE = /1click|intents\.far|private payment|private credit|generate-intent|submit-intent|deposit quote|withdraw quote|balance query/i;
 const DEX_OR_RPC_CONTEXT_RE = /\b(?:jupiter|relay|solana|base|robinhood|bnb|bsc|near|rhea|aerodrome|uniswap|pancakeswap|four\.?meme|rpc|dex|eth_|getBalance|getAccountInfo)\b/i;
+const NEGATIVE_REFUND_RE =
+  /(?:not|never|cannot|can't|couldn't|unable to|failed to|without)\s+(?:be\s+|been\s+)?(?:auto-?)?refund(?:ed|ing)?|\brefund\s+(?:failed|pending|delayed|error|unavailable)\b|\bno\s+refund\b|\bunrefunded\b|\bnon[- ]?refund/i;
+const POSITIVE_REFUND_RE = /\brefunded\b|\brefund\s+(?:issued|sent|completed|confirmed|processed)\b/i;
+const JSON_REFUND_TRUE_RE = /"refunded"\s*:\s*true\b/i;
+const JSON_REFUND_FALSE_RE = /"refunded"\s*:\s*false\b/i;
+const GUARANTEED_PRE_SEND_CODES = new Set([
+  "DEMO_PAUSED",
+  "SOLVER_PAUSED",
+  "QUOTE_EXPIRED",
+  "INVALID_INVITE",
+  "DEMO_AUTH_REQUIRED",
+  "AUTH_REQUIRED",
+  "DEMO_SWAP_CAP",
+  "SWAP_CAP",
+  "DEMO_RATE_LIMIT",
+  "RATE_LIMIT",
+  "INSUFFICIENT_BALANCE",
+  "INSUFFICIENT_SOLVER_FLOAT",
+]);
+
+export const POST_SEND_UNCERTAIN_COPY =
+  "Connection dropped after your payment was sent. The outcome is unknown — check your balance, positions, and wallet scan before retrying.";
+
+export const POST_SEND_TIMEOUT_COPY =
+  "Request timed out after your payment was sent. The outcome is unknown — check your balance, positions, and wallet scan before retrying.";
+
+export const POST_SEND_SETTLEMENT_INTERRUPTED_COPY =
+  "Settlement response was interrupted after your payment was sent. The outcome is unknown — check your balance, positions, and wallet scan before retrying.";
+
+export const POST_SEND_FALLBACK_COPY =
+  "Unclear response after your payment was sent. The outcome is unknown — check your balance, positions, and wallet scan before retrying.";
+
+/**
+ * Tags an error thrown after signed payment or sell tx dispatch so formatUserError
+ * never claims "No funds were moved" when settlement outcome is unknown.
+ */
+export function markPaymentSentError(err: unknown): Error {
+  const errObj = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  if (errObj?.paymentSent === true && err instanceof Error) return err;
+  const message =
+    err instanceof Error ? err.message : typeof err === "string" ? err : String(err ?? "Unknown post-send error");
+  const wrapped = new Error(message) as Error & {
+    code?: string;
+    stage?: string;
+    status?: number;
+    paymentSent: true;
+  };
+  if (err instanceof Error && err.name) wrapped.name = err.name;
+  if (typeof errObj?.code === "string") wrapped.code = errObj.code;
+  if (typeof errObj?.stage === "string") wrapped.stage = errObj.stage;
+  if (typeof errObj?.status === "number") wrapped.status = errObj.status;
+  wrapped.paymentSent = true;
+  return wrapped;
+}
 
 /**
  * Formats any client, SDK (`SolverApiError`), fetch, or legacy upstream error into
@@ -86,6 +140,8 @@ export function formatUserError(err: unknown): FormattedUserError {
   const incomingCode = typeof errObj?.code === "string" && errObj.code.trim() ? errObj.code.trim() : undefined;
   const incomingStage = asErrorStage(errObj?.stage);
   const incomingStatus = typeof errObj?.status === "number" ? errObj.status : undefined;
+  const paymentSent = errObj?.paymentSent === true;
+  const errName = err instanceof Error ? err.name : typeof errObj?.name === "string" ? errObj.name : "";
 
   const rawText = redactClientSecrets(
     err instanceof Error
@@ -99,8 +155,33 @@ export function formatUserError(err: unknown): FormattedUserError {
             : String(err ?? ""),
   ).trim();
 
+  const finalize = (res: FormattedUserError): FormattedUserError => {
+    if (
+      paymentSent &&
+      !isGuaranteedPreSendCode &&
+      /no funds were moved/i.test(res.message) &&
+      !POSITIVE_REFUND_RE.test(res.message)
+    ) {
+      return { ...res, message: POST_SEND_FALLBACK_COPY };
+    }
+    return res;
+  };
+
   // If solver already classified with a known code & clean message, preserve code/stage while still guaranteeing zero raw markup
+  // (and never let a post-send network/outage error bypass the post-send uncertainty guard unless explicitly refunded).
+  const isGuaranteedPreSendCode = incomingCode ? GUARANTEED_PRE_SEND_CODES.has(incomingCode) : false;
+  const cleanedRaw = stripRawMarkupAndJson(rawText);
+  const explicitRefundFalse = JSON_REFUND_FALSE_RE.test(rawText) || NEGATIVE_REFUND_RE.test(cleanedRaw);
+  const explicitRefundTrue =
+    !explicitRefundFalse &&
+    (incomingCode === "REFUNDED" || JSON_REFUND_TRUE_RE.test(rawText) || POSITIVE_REFUND_RE.test(cleanedRaw));
+  const bypassFastPathForPostSend =
+    paymentSent &&
+    !isGuaranteedPreSendCode &&
+    !explicitRefundTrue &&
+    /failed to fetch|networkerror|load failed|no funds were moved|temporarily unavailable/i.test(rawText);
   if (
+    !bypassFastPathForPostSend &&
     incomingCode &&
     incomingStage &&
     rawText &&
@@ -109,11 +190,11 @@ export function formatUserError(err: unknown): FormattedUserError {
     !/correlationId/i.test(rawText) &&
     !/\b1click\s+is\s+down\b/i.test(rawText)
   ) {
-    return {
+    return finalize({
       message: rawText.slice(0, 240),
       code: incomingCode,
       stage: incomingStage,
-    };
+    });
   }
 
   // Preserve post-move recovery / settlement notice messages with strict stage="vault" even when passed as plain strings
@@ -136,10 +217,44 @@ export function formatUserError(err: unknown): FormattedUserError {
     };
   }
   if (/NEAR Intents private settlement is temporarily unavailable/i.test(rawText)) {
-    return {
+    if (paymentSent && !explicitRefundTrue) {
+      return {
+        message: POST_SEND_SETTLEMENT_INTERRUPTED_COPY,
+        code: incomingCode ?? "SETTLEMENT_UNAVAILABLE",
+        stage: "vault",
+      };
+    }
+    return finalize({
       message: rawText.slice(0, 240),
       code: incomingCode ?? "SETTLEMENT_UNAVAILABLE",
       stage: "vault",
+    });
+  }
+
+  // 0. Explicit refund confirmation vs explicit non-refunded failure (check BEFORE generic outage/route rules)
+  if (explicitRefundFalse) {
+    const cleanedNeg = cleanedRaw;
+    const hasCheckHint = /check your|contact operator/i.test(cleanedNeg);
+    return {
+      message: (
+        hasCheckHint
+          ? cleanedNeg
+          : `${cleanedNeg || "Trade failed and payment was not refunded."} Check your balance, positions, and wallet scan before retrying.`
+      ).slice(0, 240),
+      code: incomingCode ?? "SOLVER_ERROR",
+      stage: incomingStage ?? "solver",
+    };
+  }
+  if (explicitRefundTrue) {
+    const cleanedRef = cleanedRaw;
+    return {
+      message: (
+        POSITIVE_REFUND_RE.test(cleanedRef)
+          ? cleanedRef
+          : "Trade failed — your payment was refunded. Check your balance before retrying."
+      ).slice(0, 240),
+      code: incomingCode ?? "REFUNDED",
+      stage: incomingStage ?? "solver",
     };
   }
 
@@ -193,7 +308,7 @@ export function formatUserError(err: unknown): FormattedUserError {
     (ONECLICK_CONTEXT_RE.test(rawText) && hasUpstreamOutageSignal)
   ) {
     return {
-      message: SETTLEMENT_UNAVAILABLE_COPY,
+      message: paymentSent ? POST_SEND_SETTLEMENT_INTERRUPTED_COPY : SETTLEMENT_UNAVAILABLE_COPY,
       code: "SETTLEMENT_UNAVAILABLE",
       stage: "vault",
     };
@@ -204,7 +319,9 @@ export function formatUserError(err: unknown): FormattedUserError {
     /failed to fetch|networkerror|load failed|network request failed|err_connection|econnrefused/i.test(rawText)
   ) {
     return {
-      message: "Could not reach the BlindFill solver. Check your connection and try again — no funds were moved.",
+      message: paymentSent
+        ? POST_SEND_UNCERTAIN_COPY
+        : "Could not reach the BlindFill solver. Check your connection and try again — no funds were moved.",
       code: incomingCode ?? "NETWORK_ERROR",
       stage: incomingStage ?? "solver",
     };
@@ -235,11 +352,11 @@ export function formatUserError(err: unknown): FormattedUserError {
     };
   }
   if (/solver paused|demo mode is (?:temporarily )?paused|paused by (?:operator|founder)/i.test(rawText)) {
-    return {
+    return finalize({
       message: "Trading is temporarily paused for maintenance. No funds were moved.",
       code: incomingCode ?? "DEMO_PAUSED",
       stage: incomingStage ?? "solver",
-    };
+    });
   }
   if (/demo (?:per-)?swap cap/i.test(rawText)) {
     const capMatch = rawText.match(/\$(\d+(?:\.\d+)?)/);
@@ -276,15 +393,22 @@ export function formatUserError(err: unknown): FormattedUserError {
 
   // 7. Quote expired
   if (/quote expired|unknown or expired (?:sell )?quote/i.test(rawText)) {
-    return {
+    return finalize({
       message: "Quote expired before execution. No funds were moved — please try again.",
       code: incomingCode ?? "QUOTE_EXPIRED",
       stage: incomingStage ?? "solver",
-    };
+    });
   }
 
   // 8. Non-1Click DEX / RPC or solver gateway 5xx / Cloudflare HTML (NEVER claim "No funds were moved")
   if (hasUpstreamOutageSignal) {
+    if (paymentSent) {
+      return {
+        message: POST_SEND_SETTLEMENT_INTERRUPTED_COPY,
+        code: incomingCode ?? (DEX_OR_RPC_CONTEXT_RE.test(rawText) ? "DEX_ROUTE_UNAVAILABLE" : "SOLVER_ERROR"),
+        stage: incomingStage ?? (DEX_OR_RPC_CONTEXT_RE.test(rawText) ? "dex" : "solver"),
+      };
+    }
     if (DEX_OR_RPC_CONTEXT_RE.test(rawText)) {
       return {
         message: DEX_PROVIDER_UNAVAILABLE_COPY,
@@ -314,12 +438,16 @@ export function formatUserError(err: unknown): FormattedUserError {
 
   // 10. RPC timeout / confirmation timeout
   if (
+    errName === "TimeoutError" ||
+    errName === "AbortError" ||
     /confirm timeout|timed?\s*out|timeout|aborterror|timeouterror|blockhash not found|block height exceeded|ETIMEDOUT|ECONNRESET|broadcast .* uncertain/i.test(
       rawText,
     )
   ) {
     return {
-      message: "Network confirmation timed out. Check your positions before retrying.",
+      message: paymentSent
+        ? POST_SEND_TIMEOUT_COPY
+        : "Network confirmation timed out. Check your positions before retrying.",
       code: incomingCode ?? "CHAIN_TIMEOUT",
       stage: incomingStage ?? "dex",
     };
@@ -327,6 +455,19 @@ export function formatUserError(err: unknown): FormattedUserError {
 
   // 11. Clean fallback stripping any raw JSON, HTML, correlationId, or stack traces
   const cleaned = stripRawMarkupAndJson(rawText);
+  if (
+    paymentSent &&
+    (!cleaned ||
+      cleaned.length < 4 ||
+      /^HTTP\s+\d{3}$/i.test(cleaned) ||
+      /^Unexpected (?:token|end of JSON)/i.test(cleaned))
+  ) {
+    return {
+      message: POST_SEND_FALLBACK_COPY,
+      code: incomingCode ?? "SOLVER_ERROR",
+      stage: incomingStage ?? "solver",
+    };
+  }
   if (!cleaned || cleaned.length < 4 || /^HTTP\s+\d{3}$/i.test(cleaned) || /^Unexpected token/i.test(cleaned)) {
     return {
       message: "Trade request could not be completed. No funds were moved — please try again.",
@@ -335,9 +476,9 @@ export function formatUserError(err: unknown): FormattedUserError {
     };
   }
 
-  return {
+  return finalize({
     message: cleaned.slice(0, 240),
     code: incomingCode,
     stage: incomingStage,
-  };
+  });
 }

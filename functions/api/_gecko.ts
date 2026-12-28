@@ -1,8 +1,63 @@
+import { RateLimitBackoff, TtlCache } from "../../src/lib/backoff";
+
 export interface GeckoEnv {
   readonly COINGECKO_PRO_API_KEY?: string;
 }
 
 const EVM_ADDR_RE = /^0x[0-9a-f]{40}$/i;
+const externalBackoff = new RateLimitBackoff();
+const externalCache = new TtlCache<unknown>(30_000, 5 * 60_000, 250);
+
+/** Exposed for unit tests only */
+export function _resetExternalGuardsForTest(): void {
+  externalBackoff.reset();
+}
+
+export function isUpstreamRateLimited(provider: string): boolean {
+  return externalBackoff.isBlocked(provider);
+}
+
+export function upstreamRetryAfterSec(provider: string): number {
+  return Math.max(1, Math.ceil(externalBackoff.remainingMs(provider) / 1_000));
+}
+
+export async function fetchExternalJsonWithBackoff<T>(
+  provider: "gecko" | "dexscreener" | "fourmeme",
+  url: string,
+  options: {
+    readonly headers?: Record<string, string>;
+    readonly timeoutMs?: number;
+    readonly cacheKey?: string;
+  } = {},
+): Promise<T | null> {
+  const key = options.cacheKey ?? `${provider}:${url}`;
+  const cached = externalCache.get(key);
+  if (cached && !cached.stale) {
+    return cached.value as T;
+  }
+  if (externalBackoff.isBlocked(provider)) {
+    return cached ? (cached.value as T) : null;
+  }
+  try {
+    const r = await fetch(url, {
+      headers: options.headers ?? { accept: "application/json" },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 4_500),
+    });
+    if (r.status === 429) {
+      externalBackoff.recordRateLimit(provider, r.headers.get("retry-after"));
+      return cached ? (cached.value as T) : null;
+    }
+    if (!r.ok) {
+      return cached ? (cached.value as T) : null;
+    }
+    const data = (await r.json()) as T;
+    externalBackoff.recordSuccess(provider);
+    externalCache.set(key, data);
+    return data;
+  } catch {
+    return cached ? (cached.value as T) : null;
+  }
+}
 
 export function geckoBaseUrl(env?: GeckoEnv): { base: string; headers: Record<string, string> } {
   const proKey = env?.COINGECKO_PRO_API_KEY?.trim();
@@ -23,16 +78,11 @@ export function geckoBaseUrl(env?: GeckoEnv): { base: string; headers: Record<st
 
 export async function fetchGeckoJson<T>(path: string, env?: GeckoEnv, timeoutMs = 4_500): Promise<T | null> {
   const { base, headers } = geckoBaseUrl(env);
-  try {
-    const r = await fetch(`${base}${path}`, {
-      headers,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!r.ok) return null;
-    return (await r.json()) as T;
-  } catch {
-    return null;
-  }
+  return fetchExternalJsonWithBackoff<T>("gecko", `${base}${path}`, {
+    headers,
+    timeoutMs,
+    cacheKey: `gecko:${path}`,
+  });
 }
 
 export async function resolveTopPoolAddress(

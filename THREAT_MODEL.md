@@ -50,12 +50,20 @@ Phala Cloud Intel TDX Enclave (App ID 61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
 
 The live solver runs on Phala Cloud Intel TDX (`--no-dev-os`, `--no-public-logs`). Anyone can inspect the hardware quote at `https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d`.
 
-- **Pinned values checked in `src/lib/constants.ts` / `src/api.ts` (`evaluateLiveAttestation`) and tested in `tests/attestation.test.ts`:**
+- **Pinned values checked in `src/lib/constants.ts`, `src/proof/report.ts` (`inspect`), and `src/api.ts` (`evaluateLiveAttestation`), and tested in `tests/attestation.test.ts`:**
   - `App ID`: `61efc8efa1af05aded750b9ad0f7ca27e4601a3d`
   - `MRTD`: `2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70`
-  - Active `composeHash`, `RTMR3`, and immutable GHCR digest are pinned in [`src/lib/constants.ts`](src/lib/constants.ts) and tracked in [`UNRLZD/blindfill/deploy/phala/enclave-pin.json`](https://github.com/UNRLZD/blindfill/blob/main/deploy/phala/enclave-pin.json).
-- **Certificate binding.** `DstackAttestationProvider` hashes `tlsPubkeySha256 || solverFarId || canonicalChainAddrs` into Intel TDX DCAP Quote v4 `report_data` (`5,010` bytes live).
-- **What the browser checks vs what Phala Trust Center checks.** In the browser, `@unrlzd/blindfill` checks that `mode === "phase2-intel-tdx"`, the pinned `MRTD`, `composeHash`, and `RTMR3` match, and `report_data` matches the enclave keys. Because Cloudflare Pages terminates HTTPS before forwarding to the enclave, full Intel DCAP certificate-chain verification happens on Phala Trust Center (or via a Node/CLI DCAP verifier). We label this directly in the UI rather than pretending the browser verifies the full DCAP chain.
+  - Active `composeHash`, `RTMR0`–`RTMR3`, and immutable GHCR digest are pinned in [`src/lib/constants.ts`](src/lib/constants.ts) (`composeHash`, `MRTD`, and `RTMR3` tracked in [`UNRLZD/blindfill/deploy/phala/enclave-pin.json`](https://github.com/UNRLZD/blindfill/blob/main/deploy/phala/enclave-pin.json)).
+- **Certificate binding.** `DstackAttestationProvider` hashes `tlsPubkeySha256 || solverFarId || canonicalChainAddrs` into Intel TDX DCAP Quote v4 `report_data` (`5,010` bytes live, with zero-padded trailing bytes).
+- **What the browser checks (`src/proof/report.ts`):**
+  Every `"Verified"` and `"Live Sealed Enclave"` badge across the trading screen, Privacy Proof window, `POC -> Zero-Custody`, and `POC -> Architecture & SDK` requires `inspect()` to pass all four checks on the quote's own bytes:
+  1. **Hardware signature:** verifies DCAP Quote v4 header/types (`version = 4`, `attKeyType = 2`, `teeType = 0x81`), exact signature/QE/certificate byte lengths, zero trailing padding, structural DER X.509 parsing (minimal lengths, `BasicConstraints` CA flags, duplicate-extension rejection, `notBefore`/`notAfter` validity windows), ECDSA-P256 signature chain from the TD Quote -> Attestation Key -> QE Report (Intel `MRSIGNER`, debug bit off) -> PCK Certificate -> Intel SGX PCK Platform CA -> pinned Intel SGX Root CA, and `issuer == subject` chaining.
+  2. **Execution mode:** verifies TD `DEBUG` bit is off (`tdAttributes & 1 === 0`), TD `MIGRATABLE` bit (bit 29) is off, and QE `SGX_FLAGS_DEBUG` bit is off.
+  3. **Running code:** verifies `mode === "phase2-intel-tdx"`, `teeVerified === true`, quote `MRTD` and all four runtime registers (`RTMR0`–`RTMR3`) match the pinned release, and metadata `measurementSha384`, `rtmr0`–`rtmr3`, `composeHash`, and `appId` agree with the quote and pins.
+  4. **Bound keys:** verifies `tlsPubkeySha256` is strictly 64 lowercase hex characters (preventing concatenation ambiguity with `solverFarId`), `report_data[0..32]` equals `sha256(tlsPubkeySha256 || solverFarId || canonicalChainAddrs)`, `report_data[32..64]` is all zero, and top-level `reportDataHex` matches the signed bytes.
+- **What the browser does NOT check (use Phala Trust Center or CLI verifier for these):**
+  1. **Live Intel TCB status & CRL revocation lists:** the browser cannot fetch or pin Intel's live microcode/BIOS TCB advisories or PCK Certificate Revocation Lists offline. Check `trust.phala.com` or run a full DCAP/PCCS verifier for live TCB and revocation status.
+  2. **HTTPS TLS leaf key pinning:** browsers do not expose the server's live TLS certificate public key to page JavaScript, and Cloudflare Pages terminates HTTPS in front of the enclave. The browser confirms `tlsPubkeySha256` is signed inside `report_data`, not that the active HTTPS socket presents that exact key; the CLI tool can check TLS pinning directly against `solver.unrealized.trade`.
 - Local or non-TEE hosts report `mode: "phase1-non-tee"` and `teeVerified: false`.
 
 ## 5. Client and Edge Guards

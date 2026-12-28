@@ -20,23 +20,34 @@ import {
   clampSlippageBps,
   computeFittingStealthSplits,
 } from "./lib/buyLimits.js";
-import { resolveLaunchpad } from "./lib/launchpad.js";
 import { loginBetaInvite as loginBetaInviteCore } from "./lib/api.js";
 import {
-  VERIFIED_FLAP_ADDRS,
-  VERIFIED_FLAP_ADDR_SET,
-  VERIFIED_PCS_MEME_ADDRS,
-} from "./lib/bnbCatalogSeeds.js";
-import {
+  PINNED_TDX_APP_ID,
   PINNED_TDX_COMPOSE_HASH,
   PINNED_TDX_MRTD,
+  PINNED_TDX_RTMR0,
+  PINNED_TDX_RTMR1,
+  PINNED_TDX_RTMR2,
   PINNED_TDX_RTMR3,
 } from "./lib/constants.js";
 import { validateBnbQuoteOverhead, validateBnbSellSteps } from "./lib/limits.js";
 import type { AuthSession } from "./lib/types.js";
-import { formatUserError } from "./lib/formatError.js";
+import { formatUserError, markPaymentSentError } from "./lib/formatError.js";
+import { RateLimitBackoff } from "./lib/backoff.js";
 
-export { PINNED_TDX_COMPOSE_HASH, PINNED_TDX_MRTD, PINNED_TDX_RTMR3 };
+export {
+  PINNED_TDX_APP_ID,
+  PINNED_TDX_COMPOSE_HASH,
+  PINNED_TDX_MRTD,
+  PINNED_TDX_RTMR0,
+  PINNED_TDX_RTMR1,
+  PINNED_TDX_RTMR2,
+  PINNED_TDX_RTMR3,
+};
+const apiBackoff = new RateLimitBackoff();
+export function _resetBrowserBackoffForTest(): void {
+  apiBackoff.reset();
+}
 export const DEFAULT_SOLVER_URL = "/api";
 const rawEnvSolverUrl = (import.meta.env.VITE_SOLVER_URL as string | undefined)?.trim();
 export const SOLVER_URL = (rawEnvSolverUrl && rawEnvSolverUrl.length > 0 ? rawEnvSolverUrl : DEFAULT_SOLVER_URL).replace(
@@ -366,66 +377,25 @@ export function aggregateCandles(bars: readonly CandleBar[], bucketSec: number):
   return Array.from(buckets.values()).sort((a, b) => a.t - b.t);
 }
 
-const BROWSER_GECKO_TF_MAP: Readonly<Record<CandleTimeframe, { path: string; aggregate: number }>> = {
-  "1m": { path: "minute", aggregate: 1 },
-  "5m": { path: "minute", aggregate: 5 },
-  "15m": { path: "minute", aggregate: 15 },
-  "1H": { path: "hour", aggregate: 1 },
-  "4H": { path: "hour", aggregate: 4 },
-  "1D": { path: "day", aggregate: 1 },
-};
-
-async function fetchBrowserBscCandles(
-  address: string,
-  tf: CandleTimeframe,
-  signal?: AbortSignal,
-): Promise<CandleBar[]> {
-  if (!/^0x[0-9a-f]{40}$/i.test(address)) return [];
-  const spec = BROWSER_GECKO_TF_MAP[tf] ?? BROWSER_GECKO_TF_MAP["5m"];
-  try {
-    const poolsRes = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/bsc/tokens/${encodeURIComponent(address.toLowerCase())}/pools?page=1`,
-      { headers: { accept: "application/json" }, signal },
-    );
-    if (!poolsRes.ok) return [];
-    const poolsJson = (await poolsRes.json()) as { data?: Array<{ attributes?: { address?: string } }> };
-    const poolAddr = poolsJson?.data?.[0]?.attributes?.address;
-    if (!poolAddr || !/^0x[0-9a-f]{40}$/i.test(poolAddr)) return [];
-    const ohlcvRes = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/bsc/pools/${encodeURIComponent(poolAddr)}/ohlcv/${spec.path}?aggregate=${spec.aggregate}&limit=150`,
-      { headers: { accept: "application/json" }, signal },
-    );
-    if (!ohlcvRes.ok) return [];
-    const ohlcvJson = (await ohlcvRes.json()) as { data?: { attributes?: { ohlcv_list?: number[][] } } };
-    const list = ohlcvJson?.data?.attributes?.ohlcv_list ?? [];
-    const out: CandleBar[] = [];
-    for (const row of list) {
-      if (!Array.isArray(row) || row.length < 6) continue;
-      const [t, o, h, l, c, v] = row;
-      if (
-        typeof t === "number" && typeof o === "number" && typeof h === "number" &&
-        typeof l === "number" && typeof c === "number" && o > 0 && h > 0 && l > 0 && c > 0
-      ) {
-        out.push({ t, o, h, l, c, v: typeof v === "number" && v >= 0 ? v : 0 });
-      }
-    }
-    out.sort((a, b) => a.t - b.t);
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 export async function fetchCandles(
   chain: ChainId,
   address: string,
   tf: CandleTimeframe,
   signal?: AbortSignal,
 ): Promise<CandleBar[]> {
+  const backoffKey = `candles:${chain}:${address.toLowerCase()}:${tf}`;
+  if (apiBackoff.isBlocked(backoffKey) || apiBackoff.isBlocked("candles")) return [];
   try {
     const url = `${SOLVER_URL}/v1/candles?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}&tf=${encodeURIComponent(tf)}`;
     const r = await fetch(url, { signal });
+    if (r.status === 429) {
+      apiBackoff.recordRateLimit("candles", r.headers.get("retry-after"));
+      apiBackoff.recordRateLimit(backoffKey, r.headers.get("retry-after"));
+      return [];
+    }
     if (r.ok) {
+      apiBackoff.recordSuccess("candles");
+      apiBackoff.recordSuccess(backoffKey);
       const j: unknown = await r.json();
       const bars = normalizeCandles(j);
       if (bars.length > 0) return bars;
@@ -433,6 +403,10 @@ export async function fetchCandles(
     if (tf === "15m") {
       const fallbackUrl = `${SOLVER_URL}/v1/candles?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}&tf=5m`;
       const fr = await fetch(fallbackUrl, { signal });
+      if (fr.status === 429) {
+        apiBackoff.recordRateLimit("candles", fr.headers.get("retry-after"));
+        return [];
+      }
       if (fr.ok) {
         const fj: unknown = await fr.json();
         const agg = aggregateCandles(normalizeCandles(fj), 900);
@@ -442,14 +416,15 @@ export async function fetchCandles(
     if (tf === "4H" || tf === "1D") {
       const fallbackUrl = `${SOLVER_URL}/v1/candles?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}&tf=1H`;
       const fr = await fetch(fallbackUrl, { signal });
+      if (fr.status === 429) {
+        apiBackoff.recordRateLimit("candles", fr.headers.get("retry-after"));
+        return [];
+      }
       if (fr.ok) {
         const fj: unknown = await fr.json();
         const agg = aggregateCandles(normalizeCandles(fj), tf === "4H" ? 14_400 : 86_400);
         if (agg.length > 0) return agg;
       }
-    }
-    if (chain === "bnb") {
-      return await fetchBrowserBscCandles(address, tf, signal);
     }
     return [];
   } catch {
@@ -714,162 +689,26 @@ export function normalizeTokenInsights(raw: unknown): TokenInsightsResponse | nu
   };
 }
 
-async function fetchBrowserBscInsights(
-  address: string,
-  signal?: AbortSignal,
-): Promise<TokenInsightsResponse | null> {
-  if (!/^0x[0-9a-f]{40}$/i.test(address)) return null;
-  try {
-    const r = await fetch(`https://api.dexscreener.com/tokens/v1/bsc/${encodeURIComponent(address)}`, {
-      headers: { accept: "application/json" },
-      signal,
-    });
-    if (!r.ok) return null;
-    const raw = (await r.json()) as unknown;
-    const pairs = Array.isArray(raw)
-      ? raw
-      : raw && typeof raw === "object" && Array.isArray((raw as { pairs?: unknown }).pairs)
-        ? (raw as { pairs: unknown[] }).pairs
-        : [];
-    const bscPairs = pairs.filter(
-      (item): item is Record<string, unknown> =>
-        Boolean(item && typeof item === "object" && (item as Record<string, unknown>).chainId === "bsc"),
-    );
-    if (bscPairs.length === 0) return null;
-    bscPairs.sort(
-      (a, b) =>
-        Number((b.liquidity as { usd?: number } | undefined)?.usd ?? 0) -
-        Number((a.liquidity as { usd?: number } | undefined)?.usd ?? 0),
-    );
-    const top = bscPairs[0]!;
-    const tx24 = (top.txns as { h24?: { buys?: number; sells?: number } } | undefined)?.h24;
-    const buys = toNonNegNumber(tx24?.buys);
-    const sells = toNonNegNumber(tx24?.sells);
-    const vol24 = toNonNegNumber((top.volume as { h24?: number } | undefined)?.h24);
-    const totalTx = buys + sells;
-    // The pair feed reports aggregate USD volume and directional counts.
-    const buyVolUsd = totalTx > 0 ? (vol24 * buys) / totalTx : 0;
-    const sellVolUsd = totalTx > 0 ? Math.max(0, vol24 - buyVolUsd) : 0;
-    const pc = top.priceChange as { m5?: number; h1?: number; h4?: number; h24?: number } | undefined;
-    const info = top.info as {
-      websites?: Array<{ url?: string }>;
-      socials?: Array<{ type?: string; url?: string }>;
-    } | undefined;
-    return {
-      changes: {
-        m5: toFiniteOrNull(pc?.m5),
-        h1: toFiniteOrNull(pc?.h1),
-        h4: toFiniteOrNull(pc?.h4),
-        h24: toFiniteOrNull(pc?.h24),
-      },
-      activity24h: { buys, sells, buyVolUsd, sellVolUsd, estimatedVolume: true, buyers: 0, sellers: 0 },
-      security: { passedCount: 0, watchCount: 0, checks: [] },
-      socials: {
-        website: cleanHref(info?.websites?.[0]?.url),
-        twitter: cleanHref(info?.socials?.find((s) => s.type === "twitter")?.url),
-        telegram: cleanHref(info?.socials?.find((s) => s.type === "telegram")?.url),
-        explorerUrl: `https://bscscan.com/token/${address}`,
-      },
-      recentTrades: [],
-      holders: null,
-      createdAtMs: toFiniteOrNull(top.pairCreatedAt),
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function fetchBrowserBscTrades(
-  address: string,
-  signal?: AbortSignal,
-): Promise<TokenRecentTrade[]> {
-  if (!/^0x[0-9a-f]{40}$/i.test(address)) return [];
-  try {
-    const poolsRes = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/bsc/tokens/${encodeURIComponent(address.toLowerCase())}/pools?page=1`,
-      { headers: { accept: "application/json" }, signal },
-    );
-    if (!poolsRes.ok) return [];
-    const poolsJson = (await poolsRes.json()) as { data?: Array<{ attributes?: { address?: string } }> };
-    const poolAddr = poolsJson?.data?.[0]?.attributes?.address?.trim();
-    if (!poolAddr || !/^0x[0-9a-f]{40}$/i.test(poolAddr)) return [];
-    const tradesRes = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/bsc/pools/${encodeURIComponent(poolAddr)}/trades?trade_volume_in_usd_greater_than=0`,
-      { headers: { accept: "application/json" }, signal },
-    );
-    if (!tradesRes.ok) return [];
-    const j = (await tradesRes.json()) as {
-      data?: Array<{
-        id?: string;
-        attributes?: {
-          kind?: string;
-          volume_in_usd?: string;
-          from_token_amount?: string;
-          to_token_amount?: string;
-          price_from_in_usd?: string;
-          price_to_in_usd?: string;
-          tx_hash?: string;
-          tx_from_address?: string;
-          block_timestamp?: string;
-        };
-      }>;
-    };
-    const out: TokenRecentTrade[] = [];
-    for (const item of (j.data ?? []).slice(0, 40)) {
-      const a = item.attributes;
-      if (!a) continue;
-      const side: "buy" | "sell" = a.kind === "sell" ? "sell" : "buy";
-      const amountUsd = Number(a.volume_in_usd ?? 0);
-      const priceUsd = Number(side === "buy" ? (a.price_to_in_usd ?? a.price_from_in_usd ?? 0) : (a.price_from_in_usd ?? a.price_to_in_usd ?? 0));
-      const rawAmt = Number(side === "buy" ? (a.to_token_amount ?? 0) : (a.from_token_amount ?? 0));
-      const tokenAmount = rawAmt > 0 ? rawAmt : (priceUsd > 0 ? amountUsd / priceUsd : 0);
-      const timeMs = a.block_timestamp ? Date.parse(a.block_timestamp) : Date.now();
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0 || !Number.isFinite(priceUsd) || priceUsd <= 0) continue;
-      const txHash = a.tx_hash?.trim() ?? "";
-      out.push({
-        id: item.id ?? (txHash ? `${txHash}-${side}` : `gt-${timeMs}-${out.length}`),
-        side,
-        priceUsd,
-        amountUsd,
-        tokenAmount: Number.isFinite(tokenAmount) && tokenAmount > 0 ? tokenAmount : 0,
-        maker: a.tx_from_address?.trim() ?? "",
-        timeMs: Number.isFinite(timeMs) ? timeMs : Date.now(),
-        txUrl: txHash ? `https://bscscan.com/tx/${txHash}` : undefined,
-      });
-    }
-    out.sort((a, b) => b.timeMs - a.timeMs);
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 export async function fetchTokenInsights(
   chain: ChainId,
   address: string,
   signal?: AbortSignal,
 ): Promise<TokenInsightsResponse | null> {
-  let result: TokenInsightsResponse | null = null;
+  if (apiBackoff.isBlocked("insights")) return null;
   try {
     const url = `${SOLVER_URL}/v1/token-insights?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(address)}`;
     const r = await fetch(url, { signal });
-    if (r.ok) {
-      const j: unknown = await r.json();
-      result = normalizeTokenInsights(j);
+    if (r.status === 429) {
+      apiBackoff.recordRateLimit("insights", r.headers.get("retry-after"));
+      return null;
     }
+    if (!r.ok) return null;
+    apiBackoff.recordSuccess("insights");
+    const j: unknown = await r.json();
+    return normalizeTokenInsights(j);
   } catch {
-    // A network error or invalid JSON can also leave the solver without insights.
+    return null;
   }
-  if (!result && chain === "bnb" && !signal?.aborted) {
-    result = await fetchBrowserBscInsights(address, signal);
-  }
-  if (result && result.recentTrades.length === 0 && chain === "bnb" && !signal?.aborted) {
-    const liveTrades = await fetchBrowserBscTrades(address, signal);
-    if (liveTrades.length > 0) {
-      return { ...result, recentTrades: liveTrades };
-    }
-  }
-  return result;
 }
 
 export async function fetchTickers(signal?: AbortSignal): Promise<TickerQuote[]> {
@@ -877,7 +716,7 @@ export async function fetchTickers(signal?: AbortSignal): Promise<TickerQuote[]>
     const r = await fetch(`${SOLVER_URL}/v1/tickers`, { signal });
     if (!r.ok) return [];
     const j: unknown = await r.json();
-    return normalizeTickers(j).filter((t) => t.symbol === "BNB" || t.symbol === "NEAR");
+    return normalizeTickers(j);
   } catch {
     return [];
   }
@@ -1051,285 +890,43 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
   };
 }
 
-async function fetchBrowserSeedTokens(): Promise<CatalogToken[]> {
-  try {
-    const seeds = [...VERIFIED_FLAP_ADDRS, ...VERIFIED_PCS_MEME_ADDRS];
-    const r = await fetch(`https://api.dexscreener.com/tokens/v1/bsc/${seeds.join(",")}`, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!r.ok) return [];
-    const raw = (await r.json()) as unknown;
-    const pairs = Array.isArray(raw)
-      ? raw
-      : raw && typeof raw === "object" && Array.isArray((raw as { pairs?: unknown }).pairs)
-        ? (raw as { pairs: unknown[] }).pairs
-        : [];
-    const best = new Map<string, Record<string, unknown>>();
-    for (const item of pairs) {
-      if (!item || typeof item !== "object") continue;
-      const p = item as Record<string, unknown>;
-      if (p.chainId !== "bsc") continue;
-      if (String(p.dexId ?? "").toLowerCase() !== "pancakeswap") continue;
-      const base = p.baseToken as { address?: string } | undefined;
-      const addr = base?.address?.trim().toLowerCase();
-      if (!addr || !/^0x[0-9a-f]{40}$/i.test(addr)) continue;
-      const liq = Number((p.liquidity as { usd?: number } | undefined)?.usd ?? 0);
-      const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
-      if (liq < (isFlap ? 5_000 : 50_000)) continue;
-      const prev = best.get(addr);
-      const prevLiq = Number((prev?.liquidity as { usd?: number } | undefined)?.usd ?? 0);
-      if (!prev || liq > prevLiq) best.set(addr, p);
-    }
-    const out: CatalogToken[] = [];
-    for (const [addr, p] of best) {
-      const base = p.baseToken as { symbol?: string; name?: string } | undefined;
-      const priceUsd = Number(p.priceUsd ?? 0);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
-      const sym = base?.symbol?.trim() || "TOKEN";
-      const isFlap = VERIFIED_FLAP_ADDR_SET.has(addr);
-      const rawImg = (p.info as { imageUrl?: string } | undefined)?.imageUrl?.trim();
-      const icon = rawImg && rawImg.startsWith("https://") && !rawImg.includes("missing.png") ? rawImg : undefined;
-      if (!icon) continue;
-      out.push({
-        chain: "bnb",
-        address: addr,
-        symbol: sym,
-        name: base?.name?.trim() || sym,
-        decimals: 18,
-        priceUsd,
-        liquidityUsd: Number((p.liquidity as { usd?: number } | undefined)?.usd ?? 0),
-        vol24hUsd: Number((p.volume as { h24?: number } | undefined)?.h24 ?? 0),
-        mcapUsd: Number(p.marketCap ?? p.fdv ?? 0),
-        change5mPct: Number((p.priceChange as { m5?: number } | undefined)?.m5 ?? 0),
-        change24hPct: Number((p.priceChange as { h24?: number } | undefined)?.h24 ?? 0),
-        icon,
-        venue: isFlap ? "Flap" : "PancakeSwap",
-        verifiedPool: isFlap,
-        executable: true,
-      });
-    }
-    out.sort((a, b) => (b.vol24hUsd ?? 0) - (a.vol24hUsd ?? 0));
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function mergeCatalogTokens(base: readonly CatalogToken[], extra: readonly CatalogToken[]): CatalogToken[] {
-  const byAddr = new Map<string, CatalogToken>();
-  for (const t of base) {
-    byAddr.set(t.address.toLowerCase(), t);
-  }
-  for (const e of extra) {
-    const key = e.address.toLowerCase();
-    const cur = byAddr.get(key);
-    if (!cur) {
-      byAddr.set(key, e);
-    } else if (e.icon && !cur.icon) {
-      byAddr.set(key, { ...cur, icon: e.icon });
-    }
-  }
-  return Array.from(byAddr.values()).slice(0, 96);
-}
-
-const BROWSER_EXCLUDED_SYMBOLS = new Set(["WBNB", "BNB", "USDT", "USDC", "BUSD", "USD1", "FDUSD", "WETH", "ETH", "BTCB"]);
-
-async function fetchBrowserGeckoBscPools(): Promise<CatalogToken[]> {
-  const endpoints = [
-    "https://api.geckoterminal.com/api/v2/networks/bsc/trending_pools?include=base_token&page=1",
-    "https://api.geckoterminal.com/api/v2/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=1",
-    "https://api.geckoterminal.com/api/v2/networks/bsc/pools?include=base_token&sort=h24_volume_usd_desc&page=2",
-    "https://api.geckoterminal.com/api/v2/networks/bsc/dexes/four-meme/pools?include=base_token&page=1",
-  ];
-  const pages = await Promise.all(
-    endpoints.map((u) =>
-      fetch(u, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-    ),
-  );
-  const out: CatalogToken[] = [];
-  const seen = new Set<string>();
-  const seenSym = new Set<string>();
-  for (const j of pages) {
-    if (!j || typeof j !== "object") continue;
-    const rec = j as {
-      data?: Array<{
-        attributes?: {
-          base_token_price_usd?: string;
-          reserve_in_usd?: string;
-          fdv_usd?: string;
-          market_cap_usd?: string | null;
-          volume_usd?: { h24?: string };
-          price_change_percentage?: { m5?: string; h24?: string };
-        };
-        relationships?: { base_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
-      }>;
-      included?: Array<{
-        id?: string;
-        type?: string;
-        attributes?: { address?: string; name?: string; symbol?: string; decimals?: number; image_url?: string | null };
-      }>;
-    };
-    const tokMap = new Map<string, { address: string; symbol: string; name: string; decimals: number; icon?: string }>();
-    for (const inc of rec.included ?? []) {
-      if (inc.type !== "token" || !inc.id || !inc.attributes?.address) continue;
-      const addr = inc.attributes.address.trim().toLowerCase();
-      if (!/^0x[0-9a-f]{40}$/i.test(addr)) continue;
-      const rawImg = inc.attributes.image_url?.trim();
-      const icon = rawImg && rawImg.startsWith("https://") && !rawImg.includes("missing.png") ? rawImg : undefined;
-      tokMap.set(inc.id, {
-        address: addr,
-        symbol: inc.attributes.symbol?.trim() || "TOKEN",
-        name: inc.attributes.name?.trim() || inc.attributes.symbol?.trim() || "Token",
-        decimals: typeof inc.attributes.decimals === "number" ? inc.attributes.decimals : 18,
-        icon,
-      });
-    }
-    for (const pool of rec.data ?? []) {
-      const baseId = pool.relationships?.base_token?.data?.id;
-      if (!baseId) continue;
-      const tok = tokMap.get(baseId);
-      if (!tok || !tok.icon || seen.has(tok.address)) continue;
-      const symKey = tok.symbol.toUpperCase();
-      if (BROWSER_EXCLUDED_SYMBOLS.has(symKey) || seenSym.has(symKey)) continue;
-      const priceUsd = Number(pool.attributes?.base_token_price_usd ?? 0);
-      const liquidityUsd = Number(pool.attributes?.reserve_in_usd ?? 0);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(liquidityUsd) || liquidityUsd < 2_000) continue;
-      const dexId = (pool.relationships?.dex?.data?.id ?? "").toLowerCase();
-      const venue = dexId.includes("four")
-        ? "Four.meme"
-        : VERIFIED_FLAP_ADDR_SET.has(tok.address)
-          ? "Flap"
-          : "PancakeSwap";
-      seen.add(tok.address);
-      seenSym.add(symKey);
-      out.push({
-        chain: "bnb",
-        address: tok.address,
-        symbol: tok.symbol,
-        name: tok.name,
-        decimals: tok.decimals,
-        priceUsd,
-        liquidityUsd,
-        vol24hUsd: Number(pool.attributes?.volume_usd?.h24 ?? 0),
-        mcapUsd: Number(pool.attributes?.market_cap_usd ?? pool.attributes?.fdv_usd ?? 0),
-        change5mPct: Number(pool.attributes?.price_change_percentage?.m5 ?? 0),
-        change24hPct: Number(pool.attributes?.price_change_percentage?.h24 ?? 0),
-        icon: tok.icon,
-        venue,
-        verifiedPool: venue === "Four.meme" || venue === "Flap",
-        executable: true,
-      });
-    }
-  }
-  return out;
-}
-
-async function enrichMissingFourMemeIconsBrowser(tokens: readonly CatalogToken[]): Promise<CatalogToken[]> {
-  const missing = tokens.filter((t) => !t.icon);
-  if (missing.length === 0) return [...tokens];
-
-  const iconByAddr = new Map<string, string>();
-  const dsAddrs = missing.slice(0, 30).map((t) => t.address.toLowerCase());
-  const fmTargets = missing
-    .filter((t) => resolveLaunchpad(t).originLaunchpad === "fourmeme" || t.address.toLowerCase().endsWith("4444") || t.address.toLowerCase().endsWith("ffff"))
-    .slice(0, 16);
-
-  await Promise.all([
-    dsAddrs.length > 0
-      ? fetch(`https://api.dexscreener.com/tokens/v1/bsc/${dsAddrs.join(",")}`, {
-          headers: { accept: "application/json" },
-          signal: AbortSignal.timeout(4_000),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((raw) => {
-            const pairs = Array.isArray(raw) ? raw : (raw as { pairs?: unknown[] } | null)?.pairs ?? [];
-            for (const item of pairs) {
-              if (!item || typeof item !== "object") continue;
-              const p = item as { chainId?: string; baseToken?: { address?: string }; info?: { imageUrl?: string } };
-              if (p.chainId !== "bsc") continue;
-              const addr = p.baseToken?.address?.trim().toLowerCase();
-              const img = p.info?.imageUrl?.trim();
-              if (addr && img && img.startsWith("https://") && !img.includes("missing.png") && !iconByAddr.has(addr)) {
-                iconByAddr.set(addr, img);
-              }
-            }
-          })
-          .catch(() => {})
-      : Promise.resolve(),
-    ...fmTargets.map(async (t) => {
-      try {
-        const r = await fetch(
-          `https://four.meme/meme-api/v1/private/token/get/v2?address=${encodeURIComponent(t.address)}`,
-          { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4_000) },
-        );
-        if (!r.ok) return;
-        const j = (await r.json()) as { data?: { image?: string } };
-        const img = j?.data?.image?.trim();
-        if (img && img.startsWith("https://") && !img.includes("missing.png")) {
-          iconByAddr.set(t.address.toLowerCase(), img);
-        }
-      } catch {
-        // Ignore individual lookup errors
-      }
-    }),
-  ]);
-
-  const enriched = iconByAddr.size === 0
-    ? [...tokens]
-    : tokens.map((t) => (t.icon ? t : { ...t, icon: iconByAddr.get(t.address.toLowerCase()) }));
-  const withIcons = enriched.filter((t) => Boolean(t.icon));
-  return withIcons.length >= 40 ? withIcons : enriched;
-}
-
 export async function fetchCatalog(): Promise<CatalogToken[]> {
+  if (apiBackoff.isBlocked("catalog")) return [];
   let rows: CatalogToken[] = [];
   try {
     const enriched = await fetch(`${SOLVER_URL}/bnb-catalog`);
+    if (enriched.status === 429) {
+      apiBackoff.recordRateLimit("catalog", enriched.headers.get("retry-after"));
+      return [];
+    }
     if (enriched.ok) {
+      apiBackoff.recordSuccess("catalog");
       const ej = (await enriched.json()) as { tokens?: CatalogToken[] };
       rows = (ej.tokens ?? [])
         .filter((t) => t.chain === "bnb")
         .map((t) => ({ ...t, executable: t.executable ?? true }));
     }
   } catch {
-    // Fall back to direct solver /v1/tokens below
+    // Fall back to /v1/tokens on our own proxy/solver endpoint below
   }
   if (rows.length === 0) {
     const r = await fetch(`${SOLVER_URL}/v1/tokens`);
+    if (r.status === 429) {
+      apiBackoff.recordRateLimit("catalog", r.headers.get("retry-after"));
+      return [];
+    }
     if (!r.ok) throw new Error(`Token catalog HTTP ${r.status}`);
+    apiBackoff.recordSuccess("catalog");
     const j = (await r.json()) as { tokens: CatalogToken[] };
     rows = (j.tokens ?? [])
       .filter((t) => t.chain === "bnb")
       .map((t) => ({ ...t, executable: t.executable ?? true }));
   }
-  const hasFlap = rows.some((t) => t.venue === "Flap");
-  if (rows.length < 65 || !hasFlap) {
-    const [browserSeeds, geckoBsc] = await Promise.all([
-      fetchBrowserSeedTokens(),
-      rows.length < 65 ? fetchBrowserGeckoBscPools() : Promise.resolve([]),
-    ]);
-    const extra = [...browserSeeds, ...geckoBsc];
-    if (extra.length > 0) {
-      rows = mergeCatalogTokens(rows, extra);
-    }
-  }
-  return enrichMissingFourMemeIconsBrowser(rows);
+  return rows;
 }
 
-const DEXSCREENER_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens";
-const DEXSCREENER_CHUNK_SIZE = 30;
-const DEXSCREENER_MIN_LIQUIDITY_USD = 500;
-const DEXSCREENER_TIMEOUT_MS = 8_000;
-const DEXSCREENER_CHAIN_ID: Record<ChainId, string> = {
-  solana: "solana",
-  base: "base",
-  robinhood: "robinhood",
-  near: "near",
-  bnb: "bsc",
-};
+const SPOT_CHUNK_SIZE = 30;
+const SPOT_TIMEOUT_MS = 8_000;
 
 function createTimedFetchSignal(
   caller: AbortSignal | undefined,
@@ -1360,122 +957,52 @@ function createTimedFetchSignal(
 }
 
 /**
- * Fetches live USD spot prices for open holdings that have rotated off the 30-token trending catalog.
- * Strictly validates chainId + baseToken.address (case-sensitive on Solana) and selects the highest-liquidity pool.
+ * Fetches live USD spot prices for open holdings that have rotated off the trending catalog.
+ * Routes strictly through our own `/api/bsc-spot` edge proxy (no direct DexScreener browser calls)
+ * with HTTP 429 exponential backoff.
  */
 export async function fetchOffCatalogSpotPrices(
   tokens: ReadonlyArray<{ readonly chain: ChainId; readonly address: string }>,
   signal?: AbortSignal,
 ): Promise<Record<string, number>> {
-  const requested = new Map<string, { readonly key: string; readonly chain: ChainId; readonly address: string }>();
-  const uniqueAddresses: string[] = [];
-  const seenQueryAddrs = new Set<string>();
+  if (apiBackoff.isBlocked("spot")) return {};
+  const uniqueAddrs: string[] = [];
+  const seen = new Set<string>();
 
   for (const item of tokens) {
-    const address = typeof item.address === "string" ? item.address.trim() : "";
-    if (!address) continue;
-    const key = `${item.chain}:${address.toLowerCase()}`;
-    if (!requested.has(key)) {
-      requested.set(key, { key, chain: item.chain, address });
-    }
-    const queryKey = item.chain === "solana" ? address : address.toLowerCase();
-    if (!seenQueryAddrs.has(queryKey)) {
-      seenQueryAddrs.add(queryKey);
-      uniqueAddresses.push(address);
-    }
+    if (item.chain !== "bnb") continue;
+    const address = typeof item.address === "string" ? item.address.trim().toLowerCase() : "";
+    if (!/^0x[0-9a-f]{40}$/i.test(address) || seen.has(address)) continue;
+    seen.add(address);
+    uniqueAddrs.push(address);
   }
 
-  if (requested.size === 0 || uniqueAddresses.length === 0) return {};
+  if (uniqueAddrs.length === 0) return {};
 
-  // Index requested tokens by `${dexChainId}:${addressLower}` for O(1) lookup per pair
-  const byChainAndAddrLower = new Map<
-    string,
-    Array<{ readonly key: string; readonly chain: ChainId; readonly address: string }>
-  >();
-  for (const req of requested.values()) {
-    const lookupKey = `${DEXSCREENER_CHAIN_ID[req.chain]}:${req.address.toLowerCase()}`;
-    const list = byChainAndAddrLower.get(lookupKey);
-    if (list) list.push(req);
-    else byChainAndAddrLower.set(lookupKey, [req]);
-  }
-
-  const best = new Map<string, { readonly priceUsd: number; readonly liquidityUsd: number; readonly volume24h: number }>();
-
-  for (let i = 0; i < uniqueAddresses.length; i += DEXSCREENER_CHUNK_SIZE) {
-    if (signal?.aborted) break;
-    const chunk = uniqueAddresses.slice(i, i + DEXSCREENER_CHUNK_SIZE);
-    const url = `${DEXSCREENER_TOKENS_URL}/${chunk.map((a) => encodeURIComponent(a)).join(",")}`;
-    const timed = createTimedFetchSignal(signal, DEXSCREENER_TIMEOUT_MS);
+  const out: Record<string, number> = {};
+  for (let i = 0; i < uniqueAddrs.length; i += SPOT_CHUNK_SIZE) {
+    if (signal?.aborted || apiBackoff.isBlocked("spot")) break;
+    const chunk = uniqueAddrs.slice(i, i + SPOT_CHUNK_SIZE);
+    const url = `${SOLVER_URL}/bsc-spot?addresses=${chunk.map((a) => encodeURIComponent(a)).join(",")}`;
+    const timed = createTimedFetchSignal(signal, SPOT_TIMEOUT_MS);
     try {
       const r = await fetch(url, { signal: timed.signal });
+      if (r.status === 429) {
+        apiBackoff.recordRateLimit("spot", r.headers.get("retry-after"));
+        break;
+      }
       if (!r.ok) continue;
-      const raw: unknown = await r.json();
-      const pairs =
-        raw && typeof raw === "object" && Array.isArray((raw as { pairs?: unknown }).pairs)
-          ? (raw as { pairs: unknown[] }).pairs
-          : null;
-      if (!pairs) continue;
-
-      for (const item of pairs) {
-        if (!item || typeof item !== "object") continue;
-        const pair = item as Record<string, unknown>;
-        const pairChain = typeof pair.chainId === "string" ? pair.chainId : "";
-        const baseTok =
-          pair.baseToken && typeof pair.baseToken === "object"
-            ? (pair.baseToken as Record<string, unknown>)
-            : null;
-        const baseAddr = typeof baseTok?.address === "string" ? baseTok.address.trim() : "";
-        if (!pairChain || !baseAddr) continue;
-
-        const candidates = byChainAndAddrLower.get(`${pairChain}:${baseAddr.toLowerCase()}`);
-        if (!candidates) continue;
-
-        const priceUsd = Number(pair.priceUsd);
-        if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
-
-        const liqObj =
-          pair.liquidity && typeof pair.liquidity === "object"
-            ? (pair.liquidity as Record<string, unknown>)
-            : null;
-        const volObj =
-          pair.volume && typeof pair.volume === "object"
-            ? (pair.volume as Record<string, unknown>)
-            : null;
-        const rawLiq = Number(liqObj?.usd ?? 0);
-        const rawVol = Number(volObj?.h24 ?? 0);
-        const liquidityUsd = Number.isFinite(rawLiq) && rawLiq > 0 ? rawLiq : 0;
-        if (liquidityUsd < DEXSCREENER_MIN_LIQUIDITY_USD) continue;
-        const volume24h = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0;
-
-        for (const req of candidates) {
-          if (pairChain !== DEXSCREENER_CHAIN_ID[req.chain]) continue;
-          const addrMatches =
-            req.chain === "solana"
-              ? baseAddr === req.address
-              : baseAddr.toLowerCase() === req.address.toLowerCase();
-          if (!addrMatches) continue;
-
-          const prev = best.get(req.key);
-          if (
-            !prev ||
-            liquidityUsd > prev.liquidityUsd ||
-            (liquidityUsd === prev.liquidityUsd && volume24h > prev.volume24h)
-          ) {
-            best.set(req.key, { priceUsd, liquidityUsd, volume24h });
-          }
-        }
+      apiBackoff.recordSuccess("spot");
+      const raw = (await r.json()) as { prices?: Record<string, unknown> };
+      for (const [k, v] of Object.entries(raw?.prices ?? {})) {
+        const price = Number(v);
+        if (Number.isFinite(price) && price > 0) out[k] = price;
       }
     } catch {
-      // Rate-limited, offline, timed out, or aborted -> degrade gracefully without crashing UI
       continue;
     } finally {
       timed.cleanup();
     }
-  }
-
-  const out: Record<string, number> = {};
-  for (const [k, entry] of best) {
-    out[k] = entry.priceUsd;
   }
   return out;
 }
@@ -1776,13 +1303,19 @@ export async function executePrivateBuy(params: {
   cb.onTraceUpdate([...steps], payloadToSign);
 
   cb.onWalletAttempted?.(walletIndex);
-  const fill = await client.fill({
-    quoteId: quote.quoteId,
-    recipientW: w.address,
-    signedPaymentIntent: signed,
-    depositAddress: depAddress,
-    userFarId: far.account.accountId,
-  });
+  let fill: SolverFillResponse;
+  try {
+    fill = await client.fill({
+      quoteId: quote.quoteId,
+      recipientW: w.address,
+      signedPaymentIntent: signed,
+      depositAddress: depAddress,
+      userFarId: far.account.accountId,
+    });
+  } catch (err) {
+    // Once the signed payment has been dispatched, unknown/network errors must never claim "no funds were moved".
+    throw markPaymentSentError(err);
+  }
   const mergedSteps = [...steps, ...fill.traceSteps];
   cb.onTraceUpdate(mergedSteps, payloadToSign);
 
@@ -1962,13 +1495,18 @@ export async function executePrivateSell(params: {
   });
   cb.onTraceUpdate([...steps]);
 
-  const fill = await client.submitSell({
-    quoteId: prep.quoteId,
-    chain: position.chain,
-    userFarId: far.account.accountId,
-    walletAddressW: w.address,
-    signedPayload,
-  });
+  let fill: SolverFillResponse;
+  try {
+    fill = await client.submitSell({
+      quoteId: prep.quoteId,
+      chain: position.chain,
+      userFarId: far.account.accountId,
+      walletAddressW: w.address,
+      signedPayload,
+    });
+  } catch (err) {
+    throw markPaymentSentError(err);
+  }
   cb.onTraceUpdate([...steps, ...fill.traceSteps]);
   return fill;
 }

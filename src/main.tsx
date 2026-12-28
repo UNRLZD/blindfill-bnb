@@ -9,6 +9,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
 import "./styles.css";
+import "./look/look.css";
+import "./look/terminal.css";
+import "./look/poc.css";
+import "./look/panels.css";
+import "./look/small.css";
+import "./look/bnb.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

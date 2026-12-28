@@ -14,9 +14,11 @@ import { ModeSwitcher, MODE_DESCRIPTIONS } from "../src/components/ModeSwitcher"
 import { SdkPreviewTab } from "../src/components/SdkPreviewTab";
 import { TokenAvatar, VenueStatus } from "../src/components/TokenIdentity";
 import { TokenPickerSheet } from "../src/mvp/TokenPickerSheet";
-import { TokenInfoSections } from "../src/mvp/TradeTicketPanel";
+import { TokenInfoSections, VisualFillStepper } from "../src/mvp/TradeTicketPanel";
 import { TokenFeedRail } from "../src/components/TokenFeedRail";
 import { ZeroCustodyInspector } from "../src/components/ZeroCustodyInspector";
+import { MAINNET_BUY, MainnetBuy } from "../src/proof/MainnetBuy";
+import { Visibility } from "../src/proof/Visibility";
 
 const SAMPLE_TOKENS: readonly CatalogToken[] = [
   {
@@ -224,10 +226,39 @@ describe("UNRLZD BlindFill BNB UI", () => {
         onRequestLogin={() => {}}
       />,
     );
-    expect(loggedOutHtml).toContain("Live Sealed Enclave");
+    // Unverified dummy rawQuoteHex MUST NEVER render "Live Sealed Enclave" or "Verified" before inspect() passes
+    expect(loggedOutHtml).not.toContain("Live Sealed Enclave");
+    expect(loggedOutHtml).not.toContain("Verified");
+    expect(loggedOutHtml).toContain("Solver Enclave Attestation");
     expect(loggedOutHtml).toContain("61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
     expect(loggedOutHtml).toContain("Login to Scan Derived BNB Chain Wallets");
     expect(loggedOutHtml).toContain("Threat Model");
+  });
+
+  it("never renders 'Sealed Enclave (Verified)' or 'Live: Sealed Intel TDX' in SdkPreviewTab on a forged quote", () => {
+    const html = renderToStaticMarkup(
+      <SdkPreviewTab
+        attestation={{
+          mode: "phase2-intel-tdx",
+          teeVerified: true,
+          appId: "61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
+          measurementSha384: PINNED_TDX_MRTD,
+          composeHash: PINNED_TDX_COMPOSE_HASH,
+          rtmrs: { rtmr3: PINNED_TDX_RTMR3 },
+          reportDataHex: "00".repeat(64),
+          tlsPubkeySha256: "11".repeat(32),
+          verificationUrl: "https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
+          solverFarId: "solver_far",
+          chainAddresses: { near: "", solana: "", base: "", robinhood: "", bnb: "0x3333333333333333333333333333333333333333" },
+          rawQuoteHex: "aa".repeat(5010),
+          disclosure: "Forged report",
+        }}
+        rebalanceRoutes={[]}
+      />,
+    );
+    expect(html).not.toContain("Sealed Enclave (Verified)");
+    expect(html).not.toContain("Live: Sealed Intel TDX");
+    expect(html).toContain("Checking...");
   });
 
   it("renders Architecture & SDK tab with verified mainnet BSC receipts, honest threat model, and zero Solver Slot pitch copy", () => {
@@ -320,5 +351,49 @@ describe("Token identity and market data", () => {
     expect(oneSide).not.toContain("buyers");
     expect(oneSide).not.toContain("mvp-pressure-sell");
     expect(about({ sellers: 1 })).toContain("mvp-pressure-sell");
+  });
+});
+
+describe("the published mainnet buy, for a visitor without a code", () => {
+  it("links to its BscScan receipt, the one in the README, and offers the replay", () => {
+    const html = renderToStaticMarkup(<MainnetBuy />);
+    expect(html).toContain(MAINNET_BUY.url);
+    expect(MAINNET_BUY.url).toContain("0xe570401af2326cbe92b33851eb21d8fa684d8b0b23d5ffa10c8bfb58aaf5d2ca");
+    expect(html).toContain("Replay the buy");
+    expect(html).toContain("Made by us");
+  });
+
+  it("stands in the privacy window until there is a trade of your own", () => {
+    const html = renderToStaticMarkup(<Visibility trade={{ farAccountId: null, farUsdc: null, positions: [] }} />);
+    expect(html).toContain("Our mainnet buy");
+    expect(html).toContain(MAINNET_BUY.symbol);
+    expect(html).not.toContain("Latest trade");
+  });
+});
+
+describe("the trade path", () => {
+  it("stays on the form between trades, every stop by name", () => {
+    const html = renderToStaticMarkup(
+      <VisualFillStepper
+        idle
+        running={false}
+        error={null}
+        steps={[]}
+        lastExec={null}
+        chainMeta={{ label: "BNB Chain", short: "BNB", icon: "/chains/bnb.png" }}
+        dexLabel="PancakeSwap"
+        dexLogo="/logos/pancakeswap.png"
+        onInspectInPoc={() => {}}
+      >
+        OPTION
+      </VisualFillStepper>,
+    );
+    expect([...html.matchAll(/mvp-hop-lbl">([^<]+)</g)].map((m) => m[1])).toEqual([
+      "Private cash",
+      "Solver",
+      "PancakeSwap",
+      "New wallet",
+    ]);
+    expect(html).toContain("OPTION");
   });
 });

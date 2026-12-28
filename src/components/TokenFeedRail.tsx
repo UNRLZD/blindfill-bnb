@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
 import type { ChainId } from "@unrlzd/blindfill";
+import { Pane } from "../look/Glass.js";
 import type { CatalogToken } from "../api.js";
 import { ContractTail, CurveChip, TokenAvatar } from "./TokenIdentity.js";
 import { matchesBnbVenue, matchesTokenQuery, prioritizeCurves, type BnbVenueFilter } from "../lib/launchpad.js";
@@ -131,7 +132,8 @@ export function TokenFeedRail(props: {
   }, [props.catalog, venueFilter, trimmedQuery, lookupToken]);
 
   return (
-    <aside className="rail-pane" aria-label="BNB tokens list">
+    <aside className="rail-pane glass" aria-label="BNB tokens list">
+      <Pane />
       <div className="rail-head">
         <span className="rail-title">BNB Markets</span>
       </div>
@@ -211,10 +213,10 @@ export function TokenFeedRail(props: {
                       <span className="tok-sym">{t.symbol}</span>
                       <ContractTail token={t} catalog={props.catalog} />
                       <CurveChip token={t} />
-                      {t.executable === false && <span className="tok-readonly-tag">Read-only</span>}
                     </div>
                     <div className="tok-price-sub num">
                       <span>{formatTokenPrice(t.priceUsd)}</span>
+                      {t.executable === false && <span className="tok-readonly-tag">Read-only</span>}
                     </div>
                   </div>
                 </div>

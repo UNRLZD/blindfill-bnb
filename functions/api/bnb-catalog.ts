@@ -4,7 +4,7 @@ import {
   VERIFIED_FOURMEME_ICON_FALLBACKS,
   VERIFIED_PCS_MEME_ADDRS,
 } from "../../src/lib/bnbCatalogSeeds";
-import { fetchGeckoJson, type GeckoEnv } from "./_gecko";
+import { fetchExternalJsonWithBackoff, fetchGeckoJson, type GeckoEnv } from "./_gecko";
 
 const SOLVER_TOKENS_URL = "https://solver.unrealized.trade/v1/tokens";
 const DEXSCREENER_BSC_TOKENS_URL = "https://api.dexscreener.com/tokens/v1/bsc";
@@ -82,6 +82,18 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function optNonZeroNum(v: unknown): number | undefined {
+  if (v === null || v === undefined || v === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n !== 0 ? n : undefined;
+}
+
+function optNum(v: unknown): number | undefined {
+  if (v === null || v === undefined || v === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function cleanIconUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
@@ -121,8 +133,8 @@ async function fetchSolverBnbTokens(): Promise<EnrichedBnbToken[]> {
       liquidityUsd: num(raw.liquidityUsd),
       vol24hUsd: raw.vol24hUsd != null ? num(raw.vol24hUsd) : undefined,
       mcapUsd: raw.mcapUsd != null ? num(raw.mcapUsd) : undefined,
-      change5mPct: raw.change5mPct != null ? num(raw.change5mPct) : undefined,
-      change24hPct: raw.change24hPct != null ? num(raw.change24hPct) : undefined,
+      change5mPct: optNum(raw.change5mPct),
+      change24hPct: optNonZeroNum(raw.change24hPct),
       icon: cleanIconUrl(raw.icon),
       venue: typeof raw.venue === "string" && raw.venue.trim() ? raw.venue.trim() : "PancakeSwap",
       bondingProgressPct: typeof raw.bondingProgressPct === "number" ? raw.bondingProgressPct : undefined,
@@ -181,8 +193,8 @@ function parseGeckoPools(j: GeckoPoolResponse | null): EnrichedBnbToken[] {
       liquidityUsd,
       vol24hUsd: num(pool.attributes?.volume_usd?.h24),
       mcapUsd: num(pool.attributes?.market_cap_usd ?? pool.attributes?.fdv_usd),
-      change5mPct: num(pool.attributes?.price_change_percentage?.m5),
-      change24hPct: num(pool.attributes?.price_change_percentage?.h24),
+      change5mPct: optNum(pool.attributes?.price_change_percentage?.m5),
+      change24hPct: optNonZeroNum(pool.attributes?.price_change_percentage?.h24),
       icon: tok.icon,
       venue,
       verifiedPool: venue === "Four.meme" || venue === "Flap",
@@ -196,13 +208,15 @@ async function fetchSeedBatch(env?: GeckoEnv): Promise<{ flap: EnrichedBnbToken[
   const BLIQ_ADDR = "0xb64228ebe88e610e7ae284c04ee0803e53dcffff";
   const allSeeds = [BLIQ_ADDR, ...VERIFIED_FLAP_ADDRS, ...VERIFIED_PCS_MEME_ADDRS];
   const [ds, dsFmSearch] = await Promise.all([
-    safeFetchJson<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
+    fetchExternalJsonWithBackoff<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
+      "dexscreener",
       `${DEXSCREENER_BSC_TOKENS_URL}/${allSeeds.join(",")}`,
-      5_500,
+      { timeoutMs: 5_500 },
     ),
-    safeFetchJson<{ pairs?: DexScreenerPair[] }>(
+    fetchExternalJsonWithBackoff<{ pairs?: DexScreenerPair[] }>(
+      "dexscreener",
       "https://api.dexscreener.com/latest/dex/search?q=fourmeme",
-      4_500,
+      { timeoutMs: 4_500 },
     ),
   ]);
   const pairs: DexScreenerPair[] = [];
@@ -251,8 +265,8 @@ async function fetchSeedBatch(env?: GeckoEnv): Promise<{ flap: EnrichedBnbToken[
       liquidityUsd: num(p.liquidity?.usd),
       vol24hUsd: num(p.volume?.h24),
       mcapUsd: num(p.marketCap ?? p.fdv),
-      change5mPct: num(p.priceChange?.m5),
-      change24hPct: num(p.priceChange?.h24),
+      change5mPct: optNum(p.priceChange?.m5),
+      change24hPct: optNonZeroNum(p.priceChange?.h24),
       icon,
       venue: isFourMemeDex ? "Four.meme" : isFlap ? "Flap" : "PancakeSwap",
       verifiedPool: isFlap || isFourMemeDex,
@@ -318,53 +332,58 @@ async function fetchSeedBatch(env?: GeckoEnv): Promise<{ flap: EnrichedBnbToken[
 }
 
 async function fetchFourMemeIcon(address: string): Promise<string | undefined> {
-  try {
-    const r = await fetch(`${FOURMEME_TOKEN_URL}${encodeURIComponent(address)}`, {
+  const j = await fetchExternalJsonWithBackoff<{ data?: { image?: string } }>(
+    "fourmeme",
+    `${FOURMEME_TOKEN_URL}${encodeURIComponent(address)}`,
+    {
       headers: {
         accept: "application/json",
         "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
       },
-      signal: AbortSignal.timeout(4_000),
-    });
-    if (!r.ok) return undefined;
-    const j = (await r.json()) as { data?: { image?: string } };
-    return cleanIconUrl(j?.data?.image);
-  } catch {
-    return undefined;
-  }
+      timeoutMs: 4_000,
+    },
+  );
+  return cleanIconUrl(j?.data?.image);
 }
 
-async function enrichAllMissingIcons(
+async function enrichTokensMetadata(
   tokens: EnrichedBnbToken[],
   env?: GeckoEnv,
 ): Promise<EnrichedBnbToken[]> {
-  const missing = tokens.filter((t) => !t.icon);
-  if (missing.length === 0) return tokens;
+  // Enrich BOTH missing icons AND missing/zero 24h changes (e.g. solver returning 0 for CAKE/ASTER/NENE)
+  const needsEnrich = tokens.filter((t) => !t.icon || t.change24hPct === undefined || t.change24hPct === 0);
+  if (needsEnrich.length === 0) return tokens;
 
   const iconByAddr = new Map<string, string>();
-  const addrs = missing.map((t) => t.address);
+  const change24ByAddr = new Map<string, { value: number; liq: number }>();
+  const change5mByAddr = new Map<string, { value: number; liq: number }>();
+  const addrs = needsEnrich.map((t) => t.address);
 
-  // 1. Batch DexScreener + CoinGecko Pro /tokens/multi lookups (30 addrs/batch)
+  // 1. Batch DexScreener + CoinGecko Pro /tokens/multi lookups (28 addrs/batch)
   const chunks: string[][] = [];
   for (let i = 0; i < addrs.length; i += 28) chunks.push(addrs.slice(i, i + 28));
 
+  const missingIconAddrs = new Set(tokens.filter((t) => !t.icon).map((t) => t.address));
   const [dsResps, cgResps] = await Promise.all([
     Promise.all(
       chunks.map((c) =>
-        safeFetchJson<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
+        fetchExternalJsonWithBackoff<DexScreenerPair[] | { pairs?: DexScreenerPair[] }>(
+          "dexscreener",
           `${DEXSCREENER_BSC_TOKENS_URL}/${c.join(",")}`,
-          4_000,
+          { timeoutMs: 4_000 },
         ),
       ),
     ),
     Promise.all(
-      chunks.map((c) =>
-        fetchGeckoJson<{ data?: Array<{ attributes?: { address?: string; image_url?: string | null } }> }>(
-          `/networks/bsc/tokens/multi/${c.join(",")}`,
-          env,
-          4_000,
+      chunks
+        .filter((c) => c.some((a) => missingIconAddrs.has(a)))
+        .map((c) =>
+          fetchGeckoJson<{ data?: Array<{ attributes?: { address?: string; image_url?: string | null } }> }>(
+            `/networks/bsc/tokens/multi/${c.join(",")}`,
+            env,
+            4_000,
+          ),
         ),
-      ),
     ),
   ]);
 
@@ -373,8 +392,20 @@ async function enrichAllMissingIcons(
     for (const p of pairs) {
       if (p.chainId !== "bsc") continue;
       const addr = p.baseToken?.address?.trim().toLowerCase();
+      if (!addr) continue;
       const img = cleanIconUrl(p.info?.imageUrl);
-      if (addr && img && !iconByAddr.has(addr)) iconByAddr.set(addr, img);
+      if (img && !iconByAddr.has(addr)) iconByAddr.set(addr, img);
+      const liq = num(p.liquidity?.usd);
+      const h24 = optNonZeroNum(p.priceChange?.h24);
+      if (h24 !== undefined) {
+        const prev = change24ByAddr.get(addr);
+        if (!prev || liq > prev.liq) change24ByAddr.set(addr, { value: h24, liq });
+      }
+      const m5 = optNum(p.priceChange?.m5);
+      if (m5 !== undefined) {
+        const prev = change5mByAddr.get(addr);
+        if (!prev || liq > prev.liq) change5mByAddr.set(addr, { value: m5, liq });
+      }
     }
   }
   for (const cg of cgResps) {
@@ -385,10 +416,11 @@ async function enrichAllMissingIcons(
     }
   }
 
-  // 2. Four.meme API lookup for any remaining Four.meme / 4444 / ffff tokens
-  const stillMissingFm = missing
+  // 2. Four.meme API lookup for any remaining Four.meme / 4444 / ffff tokens missing icons
+  const stillMissingFm = tokens
     .filter(
       (t) =>
+        !t.icon &&
         !iconByAddr.has(t.address) &&
         (t.venue === "Four.meme" || t.address.endsWith("4444") || t.address.endsWith("ffff")),
     )
@@ -403,8 +435,20 @@ async function enrichAllMissingIcons(
     }
   }
 
-  if (iconByAddr.size === 0) return tokens;
-  return tokens.map((t) => (t.icon ? t : { ...t, icon: iconByAddr.get(t.address) }));
+  return tokens.map((t) => {
+    const nextIcon = t.icon ?? iconByAddr.get(t.address);
+    const enrichedH24 = t.change24hPct !== undefined && t.change24hPct !== 0
+      ? t.change24hPct
+      : change24ByAddr.get(t.address)?.value;
+    const enrichedM5 = t.change5mPct !== undefined ? t.change5mPct : change5mByAddr.get(t.address)?.value;
+    const { change24hPct: _oldH24, ...rest } = t;
+    return {
+      ...rest,
+      icon: nextIcon,
+      ...(enrichedM5 !== undefined ? { change5mPct: enrichedM5 } : {}),
+      ...(enrichedH24 !== undefined ? { change24hPct: enrichedH24 } : {}),
+    };
+  });
 }
 
 export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedBnbToken[]> {
@@ -446,8 +490,20 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
   // Collect candidate extras (preferring verified Four.meme + Flap + PCS seeds first)
   for (const extra of [...seedBatch.fourmeme, ...seedBatch.flap, ...seedBatch.pcs, ...geckoExtra]) {
     if (byAddr.has(extra.address)) {
-      if (extra.icon && !byAddr.get(extra.address)?.icon) {
-        byAddr.set(extra.address, { ...byAddr.get(extra.address)!, icon: extra.icon });
+      const cur = byAddr.get(extra.address)!;
+      const nextIcon = cur.icon ?? extra.icon;
+      const nextH24 = cur.change24hPct !== undefined && cur.change24hPct !== 0
+        ? cur.change24hPct
+        : extra.change24hPct;
+      const nextM5 = cur.change5mPct !== undefined ? cur.change5mPct : extra.change5mPct;
+      if (nextIcon !== cur.icon || nextH24 !== cur.change24hPct || nextM5 !== cur.change5mPct) {
+        const { change24hPct: _old, ...rest } = cur;
+        byAddr.set(extra.address, {
+          ...rest,
+          icon: nextIcon,
+          ...(nextM5 !== undefined ? { change5mPct: nextM5 } : {}),
+          ...(nextH24 !== undefined ? { change24hPct: nextH24 } : {}),
+        });
       }
       continue;
     }
@@ -459,7 +515,7 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     if (byAddr.size >= 140) break;
   }
 
-  const enrichedAll = await enrichAllMissingIcons(Array.from(byAddr.values()), env);
+  const enrichedAll = await enrichTokensMetadata(Array.from(byAddr.values()), env);
 
   const clean = enrichedAll
     .map((t) => (t.icon ? t : { ...t, icon: VERIFIED_FOURMEME_ICON_FALLBACKS[t.address] }))
@@ -494,7 +550,7 @@ export async function onRequest(context: { readonly request: Request; readonly e
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=9", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=10", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);

@@ -24,6 +24,7 @@ import {
   SOLVER_API_BASE,
 } from "./constants";
 import { formatTokenRaw, formatUserError, isValidEvmAddress } from "./format";
+import { markPaymentSentError } from "./formatError";
 import {
   DEFAULT_BUY_SLIPPAGE_BPS,
   DEFAULT_SELL_SLIPPAGE_BPS,
@@ -58,7 +59,6 @@ const DEMO_SEED_PREFIX = "bf_demo_root_v2:";
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const NATIVE_PLACEHOLDER_ADDRESS = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
-const DEXSCREENER_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens";
 const DEXSCREENER_TIMEOUT_MS = 8_000;
 const BSC_RPC_TIMEOUT_MS = 5_000;
 
@@ -500,32 +500,28 @@ function decodeFourMemeTokenInfo(rawHex: string | null): {
 }
 
 async function ethCallBsc(to: string, data: string, callerSignal?: AbortSignal): Promise<string | null> {
-  for (const rpcUrl of BSC_PUBLIC_RPCS) {
-    const timed = createTimedFetchSignal(callerSignal, BSC_RPC_TIMEOUT_MS);
-    try {
-      const r = await fetch(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "eth_call",
-          params: [{ to, data }, "latest"],
-        }),
-        signal: timed.signal,
-      });
-      if (!r.ok) continue;
-      const j = (await r.json()) as { result?: unknown; error?: unknown };
-      if (j.error || typeof j.result !== "string" || j.result === "0x") return null;
-      return j.result;
-    } catch {
-      if (callerSignal?.aborted) return null;
-      continue;
-    } finally {
-      timed.cleanup();
-    }
+  const timed = createTimedFetchSignal(callerSignal, BSC_RPC_TIMEOUT_MS);
+  try {
+    const r = await fetch(`${SOLVER_API_BASE}/v1/rpc-proxy/bnb`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_call",
+        params: [{ to, data }, "latest"],
+      }),
+      signal: timed.signal,
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { result?: unknown; error?: unknown };
+    if (j.error || typeof j.result !== "string" || j.result === "0x") return null;
+    return j.result;
+  } catch {
+    return null;
+  } finally {
+    timed.cleanup();
   }
-  return null;
 }
 
 interface DexPairMatch {
@@ -533,62 +529,23 @@ interface DexPairMatch {
   readonly liquidityUsd: number;
   readonly vol24hUsd: number;
   readonly mcapUsd: number;
-  readonly change5mPct: number;
-  readonly change24hPct: number;
+  readonly change5mPct?: number;
+  readonly change24hPct?: number;
   readonly venue: string;
   readonly symbol?: string;
   readonly name?: string;
   readonly icon?: string;
 }
 
-function mapDexIdToVenue(dexId: string): string {
-  const lower = dexId.toLowerCase();
-  if (lower.includes("four")) return "Four.meme";
-  if (lower.includes("pancake")) return "PancakeSwap";
-  if (lower.includes("uniswap")) return "Uniswap";
-  return "BEP-20";
-}
-
 async function fetchDexScreenerBscPair(addrLower: string, callerSignal?: AbortSignal): Promise<DexPairMatch | null> {
   const timed = createTimedFetchSignal(callerSignal, DEXSCREENER_TIMEOUT_MS);
   try {
-    const r = await fetch(`${DEXSCREENER_TOKENS_URL}/${encodeURIComponent(addrLower)}`, {
+    const r = await fetch(`${SOLVER_API_BASE}/bsc-token-lookup?address=${encodeURIComponent(addrLower)}`, {
       signal: timed.signal,
     });
     if (!r.ok) return null;
-    const raw = (await r.json()) as { pairs?: unknown };
-    if (!Array.isArray(raw?.pairs)) return null;
-    let best: DexPairMatch | null = null;
-    for (const item of raw.pairs) {
-      if (!item || typeof item !== "object") continue;
-      const pair = item as Record<string, unknown>;
-      if (pair.chainId !== "bsc") continue;
-      const baseTok = pair.baseToken && typeof pair.baseToken === "object" ? (pair.baseToken as Record<string, unknown>) : null;
-      const baseAddr = typeof baseTok?.address === "string" ? baseTok.address.trim().toLowerCase() : "";
-      if (baseAddr !== addrLower) continue;
-      const priceUsd = toNonNegNumber(pair.priceUsd);
-      const liqObj = pair.liquidity && typeof pair.liquidity === "object" ? (pair.liquidity as Record<string, unknown>) : null;
-      const volObj = pair.volume && typeof pair.volume === "object" ? (pair.volume as Record<string, unknown>) : null;
-      const chObj =
-        pair.priceChange && typeof pair.priceChange === "object" ? (pair.priceChange as Record<string, unknown>) : null;
-      const infoObj = pair.info && typeof pair.info === "object" ? (pair.info as Record<string, unknown>) : null;
-      const liquidityUsd = toNonNegNumber(liqObj?.usd);
-      if (!best || liquidityUsd > best.liquidityUsd) {
-        best = {
-          priceUsd,
-          liquidityUsd,
-          vol24hUsd: toNonNegNumber(volObj?.h24),
-          mcapUsd: toNonNegNumber(pair.marketCap ?? pair.fdv),
-          change5mPct: toFiniteOrNull(chObj?.m5) ?? 0,
-          change24hPct: toFiniteOrNull(chObj?.h24) ?? 0,
-          venue: mapDexIdToVenue(typeof pair.dexId === "string" ? pair.dexId : ""),
-          symbol: typeof baseTok?.symbol === "string" ? baseTok.symbol.trim() : undefined,
-          name: typeof baseTok?.name === "string" ? baseTok.name.trim() : undefined,
-          icon: cleanHref(infoObj?.imageUrl) ?? undefined,
-        };
-      }
-    }
-    return best;
+    const raw = (await r.json()) as { pair?: DexPairMatch | null };
+    return raw?.pair ?? null;
   } catch {
     return null;
   } finally {
@@ -832,6 +789,11 @@ export async function fetchAttestation(signal?: AbortSignal): Promise<Attestatio
   return (await r.json()) as AttestationReport;
 }
 
+/**
+ * Synchronous metadata/pin pre-check ONLY. Never sufficient on its own for a "Verified"
+ * badge — every UI verification label must pass cryptographic DCAP verification in
+ * src/proof/report.ts (`inspect()`).
+ */
 export function evaluateLiveAttestation(
   attestation: AttestationReport | null | undefined,
 ): EvaluatedAttestation {
@@ -1310,27 +1272,16 @@ export async function fetchRailStatus(
 
 async function fetchIndependentTokenSpotUsd(address: string, fallbackUsd: number): Promise<number | null> {
   try {
-    const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`, {
+    const r = await fetch(`${SOLVER_API_BASE}/bsc-spot?addresses=${encodeURIComponent(address.toLowerCase())}`, {
       signal: AbortSignal.timeout(3_500),
     });
     if (r.ok) {
-      const j = (await r.json()) as {
-        pairs?: Array<{ chainId?: string; baseToken?: { address?: string }; priceUsd?: string; liquidity?: { usd?: number } }>;
-      };
-      const best = (j.pairs ?? [])
-        .filter(
-          (p) =>
-            p.chainId === "bsc" &&
-            p.baseToken?.address?.toLowerCase() === address.toLowerCase() &&
-            Number(p.priceUsd) > 0,
-        )
-        .sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0))[0];
-      if (best?.priceUsd && Number.isFinite(Number(best.priceUsd)) && Number(best.priceUsd) > 0) {
-        return Number(best.priceUsd);
-      }
+      const j = (await r.json()) as { prices?: Record<string, unknown> };
+      const spot = Number(j?.prices?.[`bnb:${address.toLowerCase()}`]);
+      if (Number.isFinite(spot) && spot > 0) return spot;
     }
   } catch {
-    // Fall back to catalog snapshot if DexScreener is unreachable
+    // Fall back to catalog snapshot if edge spot proxy is unreachable
   }
   return fallbackUsd > 0 ? fallbackUsd : null;
 }
@@ -1501,13 +1452,18 @@ export async function executePrivateBuy(params: {
   cb.onTraceUpdate([...steps], payloadToSign);
 
   cb.onWalletAttempted?.(walletIndex);
-  const fill = await client.fill({
-    quoteId: quote.quoteId,
-    recipientW: w.address,
-    signedPaymentIntent: signed,
-    depositAddress: depAddress,
-    userFarId: far.account.accountId,
-  });
+  let fill: Awaited<ReturnType<BlindFillClient["fill"]>>;
+  try {
+    fill = await client.fill({
+      quoteId: quote.quoteId,
+      recipientW: w.address,
+      signedPaymentIntent: signed,
+      depositAddress: depAddress,
+      userFarId: far.account.accountId,
+    });
+  } catch (err) {
+    throw markPaymentSentError(err);
+  }
   cb.onTraceUpdate([...steps, ...fill.traceSteps], payloadToSign);
 
   const position: BnbPosition = {
@@ -1681,13 +1637,18 @@ export async function executePrivateSell(params: {
   });
   cb.onTraceUpdate([...steps]);
 
-  const fill = await client.submitSell({
-    quoteId: prep.quoteId,
-    chain: "bnb",
-    userFarId: far.account.accountId,
-    walletAddressW: w.address,
-    signedPayload,
-  });
+  let fill: Awaited<ReturnType<BlindFillClient["submitSell"]>>;
+  try {
+    fill = await client.submitSell({
+      quoteId: prep.quoteId,
+      chain: "bnb",
+      userFarId: far.account.accountId,
+      walletAddressW: w.address,
+      signedPayload,
+    });
+  } catch (err) {
+    throw markPaymentSentError(err);
+  }
   cb.onTraceUpdate([...steps, ...fill.traceSteps]);
   return fill;
 }

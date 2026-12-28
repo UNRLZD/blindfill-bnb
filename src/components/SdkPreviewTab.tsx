@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, Check, Code2, Copy, ShieldCheck } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, Code2, Copy } from "lucide-react";
 import { toast } from "sonner";
 import type { AttestationReport } from "@unrlzd/blindfill";
 import { evaluateLiveAttestation, type RebalanceRoute } from "../api.js";
-import { DotEnclaveRing, HalftoneDotField, InteractiveNearDots } from "./UnrlzdDotArt.js";
+import { useVerifiedAttestation } from "../lib/useVerifiedAttestation.js";
+import { Pane } from "../look/Glass.js";
+import { DotEnclaveRing, InteractiveNearDots } from "./UnrlzdDotArt.js";
 import "../styles/poc.css";
 
 const RAW_SNIPPET = `import { BlindFillClient, deriveFarAccount, deriveFreshWallet } from "@unrlzd/blindfill";
@@ -33,19 +35,19 @@ interface DestinationVenue {
 const BNB_VENUES: readonly DestinationVenue[] = [
   {
     name: "Four.meme Curve",
-    sub: "TokenManager2 · Fresh W",
+    sub: "TokenManager2 · Fresh wallet",
     contract: "0x5c95…762b",
     icon: "/logos/fourmeme.png",
   },
   {
     name: "PancakeSwap V2/V3",
-    sub: "SmartRouter · Fresh W",
+    sub: "SmartRouter · Fresh wallet",
     contract: "0x13f4…68Dd4",
     icon: "/logos/pancakeswap.png",
   },
   {
     name: "Flap Graduated",
-    sub: "Flap.sh → PCS · Fresh W",
+    sub: "Flap.sh → PCS · Fresh wallet",
     contract: "0xe2cE…9De0",
     icon: "/logos/flap.png",
   },
@@ -155,14 +157,25 @@ function useNearDotsSize(): 88 | 112 | 148 {
 
 export function SdkPreviewTab(props: {
   readonly attestation: AttestationReport | null;
+  readonly attestationDown?: boolean;
   readonly rebalanceRoutes: readonly RebalanceRoute[];
 }) {
   const [copied, setCopied] = useState(false);
   const nearDotsSize = useNearDotsSize();
   const attEval = evaluateLiveAttestation(props.attestation);
-  const isTdxLive = attEval.verified;
-  const enclaveNodeLabel =
-    props.attestation?.mode === "phase1-non-tee" ? "Phase 1: Non-TEE Preview" : "Live: Sealed Intel TDX";
+  const verifiedAtt = useVerifiedAttestation(props.attestation);
+  const isTdxLive = attEval.verified && verifiedAtt.verified;
+  const enclaveNodeLabel = isTdxLive
+    ? "Live: Sealed Intel TDX"
+    : props.attestation?.mode === "phase1-non-tee"
+      ? "Phase 1: Non-TEE Preview"
+      : !props.attestation
+        ? props.attestationDown
+          ? "No answer"
+          : "Checking..."
+        : verifiedAtt.checking
+          ? "Checking..."
+          : "Attestation Check Failed";
 
   function copySnippet() {
     navigator.clipboard?.writeText(RAW_SNIPPET).then(() => {
@@ -173,28 +186,28 @@ export function SdkPreviewTab(props: {
   }
 
   return (
-    <div className="ep-page">
+    <div className="sdk-stage glass">
+      <Pane />
+      <div className="ep-page sdk-page">
       {/* 1. Hero + Bespoke Technical Vector SVG Protocol Schematic (Strictly BNB Chain) */}
       <section className="ep-hero-full">
-        <HalftoneDotField variant="header" focalX={0.86} focalY={0.28} opacity={0.72} className="ep-hero-halftone" />
 
         <div className="ep-sdk-hero-top">
           <h1 className="ep-h1 ep-sdk-hero-title">
-            Private BNB Chain &amp; Four.meme execution, cleared on NEAR Confidential Intents.
+            Private trading on BNB Chain
           </h1>
 
           <div className="ep-sdk-hero-sculpture">
-            <InteractiveNearDots size={nearDotsSize} />
+            <InteractiveNearDots size={nearDotsSize} showPlate={false} />
           </div>
 
           <p className="ep-lead ep-sdk-hero-lead">
-            UNRLZD BlindFill BNB routes private Four.meme TokenManager2 and PancakeSwap V2/V3 spot trades through one self-custodial NEAR Intents USDC balance and delivers BEP-20 tokens into unlinkable fresh BSC wallets.
+            Trade Four.meme, PancakeSwap and Flap tokens from one NEAR Intents balance. Each trade settles into a fresh BSC wallet you control.
           </p>
         </div>
 
         {/* Desktop & Tablet Technical SVG Blueprint (BNB-Only) */}
         <div className="ep-svg-blueprint" aria-label="BlindFill BNB protocol architecture schematic">
-          <HalftoneDotField variant="plate" focalX={0.37} focalY={0.5} opacity={0.78} className="ep-blueprint-halftone" />
           <svg
             viewBox="0 0 1120 340"
             className="ep-blueprint-svg"
@@ -207,10 +220,6 @@ export function SdkPreviewTab(props: {
                 <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
               </radialGradient>
 
-              <linearGradient id="hubCardBg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#161616" />
-                <stop offset="100%" stopColor="#101010" />
-              </linearGradient>
 
               <marker id="arrSilver" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                 <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#d4d4d4" />
@@ -242,38 +251,38 @@ export function SdkPreviewTab(props: {
             <path d="M 224 255 C 260 255, 256 191, 290 187" fill="none" stroke="#d4d4d4" strokeWidth="1.2" strokeOpacity="0.45" className="ep-svg-flow" />
 
             {/* LEFT INGRESS NODE 1: Private BNB / USDC Funding */}
-            <rect x="20" y="51" width="204" height="68" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
+            <rect x="20" y="51" width="204" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
             <image href="/logos/usdc.svg" x="34" y="65" width="16" height="16" clipPath="url(#clipUsdc)" />
             <image href="/chains/bnb.svg" x="50" y="65" width="16" height="16" clipPath="url(#clipBnbIn)" />
             <text x="74" y="77" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Private USDC Vault
             </text>
-            <text x="34" y="101" fill="#828280" fontSize="10" fontFamily="Chivo Mono, monospace">
+            <text x="34" y="101" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Deposit BNB or USDC on BSC
             </text>
 
             {/* LEFT INGRESS NODE 2: UNRLZD Terminal & SDK */}
-            <rect x="20" y="136" width="204" height="68" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
-            <image href="/brand/mark-dots-header-1.25x.svg" x="34" y="150" width="18" height="18" />
+            <rect x="20" y="136" width="204" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
+            <image href="/brand/pfp-header.png" x="34" y="150" width="18" height="18" />
             <text x="58" y="163" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               BlindFill BNB &amp; SDK
             </text>
-            <text x="34" y="186" fill="#828280" fontSize="10" fontFamily="Chivo Mono, monospace">
+            <text x="34" y="186" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Client-signed · local keys
             </text>
 
             {/* LEFT INGRESS NODE 3: Zero Gas Pre-Warming */}
-            <rect x="20" y="221" width="204" height="68" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
+            <rect x="20" y="221" width="204" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
             <path d="M 41 236 L 35 245 H 41 L 39 252 L 47 242 H 41 Z" fill="#f4f4f2" />
             <text x="56" y="248" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Zero Gas Pre-Warming
             </text>
-            <text x="34" y="271" fill="#828280" fontSize="10" fontFamily="Chivo Mono, monospace">
+            <text x="34" y="271" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Refundable BNB gas dust incl.
             </text>
 
             {/* CENTER HUB: NEAR Confidential Intents */}
-            <rect x="294" y="67" width="236" height="206" rx="10" fill="url(#hubCardBg)" stroke="rgba(255,255,255,0.28)" strokeWidth="1.2" />
+            <rect x="294" y="67" width="236" height="206" rx="18" fill="rgba(244,244,242,0.1)" />
             <image href="/logos/near-intents.jpg" x="312" y="89" width="34" height="34" clipPath="url(#clipNearIntents)" preserveAspectRatio="xMidYMid slice" />
             <text x="356" y="103" fill="#f4f4f2" fontSize="14" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
               NEAR Confidential
@@ -281,56 +290,56 @@ export function SdkPreviewTab(props: {
             <text x="356" y="120" fill="#f4f4f2" fontSize="14" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
               Intents
             </text>
-            <text x="312" y="146" fill="#b5b5b3" fontSize="10.5" fontFamily="Chivo Mono, monospace">
+            <text x="312" y="146" fill="#b5b5b3" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
               intents.far private shard
             </text>
             <line x1="312" y1="161" x2="512" y2="161" stroke="rgba(255,255,255,0.1)" />
-            <text x="312" y="185" fill="#f4f4f2" fontSize="10.5" fontFamily="Chivo Mono, monospace">
+            <text x="312" y="185" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
               $0.000 fee · 0 public txs
             </text>
-            <text x="312" y="207" fill="#a3a3a1" fontSize="10.5" fontFamily="Chivo Mono, monospace">
+            <text x="312" y="207" fill="#a3a3a1" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
               SHIELD screened · PBFT
             </text>
-            <text x="312" y="229" fill="#828280" fontSize="10" fontFamily="Chivo Mono, monospace">
+            <text x="312" y="229" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Unified private USDC vault
             </text>
-            <text x="312" y="255" fill="#d4d4d2" fontSize="10" fontFamily="Chivo Mono, monospace">
+            <text x="312" y="255" fill="#d4d4d2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Self-custodial clearing layer
             </text>
 
             {/* BIDIRECTIONAL SETTLEMENT BUS (x=530 -> x=628) */}
             <path d="M 530 153 L 625 153" fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth="1.35" markerEnd="url(#arrSilver)" />
             <path d="M 530 153 L 625 153" fill="none" stroke="#f4f4f2" strokeWidth="1.4" strokeOpacity="0.68" className="ep-svg-flow" />
-            <text x="579" y="141" textAnchor="middle" fill="#d4d4d2" fontSize="9" fontFamily="Chivo Mono, monospace">
+            <text x="579" y="141" textAnchor="middle" fill="#d4d4d2" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               intents.far pay
             </text>
 
             <path d="M 533 187 L 628 187" fill="none" stroke="#525250" strokeWidth="1.2" strokeDasharray="3 3" markerStart="url(#arrLeftDim)" />
-            <text x="580" y="204" textAnchor="middle" fill="#848482" fontSize="9" fontFamily="Chivo Mono, monospace">
+            <text x="580" y="204" textAnchor="middle" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               sell credit
             </text>
 
             {/* MID-RIGHT NODE: BlindFill BNB Solver */}
-            <rect x="630" y="79" width="202" height="182" rx="10" fill="#131313" stroke="rgba(255,255,255,0.16)" strokeWidth="1.1" />
-            <image href="/brand/mark-dots-header-1.25x.svg" x="646" y="97" width="22" height="22" />
+            <rect x="630" y="79" width="202" height="182" rx="18" fill="rgba(244,244,242,0.1)" />
+            <image href="/brand/pfp-header.png" x="646" y="97" width="22" height="22" />
             <text x="676" y="108" fill="#f4f4f2" fontSize="13.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
               BlindFill Solver
             </text>
-            <text x="676" y="123" fill="#8e8e8c" fontSize="9.5" fontFamily="Chivo Mono, monospace">
+            <text x="676" y="123" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               BNB Chain (56) Router
             </text>
             <line x1="646" y1="139" x2="816" y2="139" stroke="rgba(255,255,255,0.09)" />
-            <text x="646" y="161" fill="#e2e2e0" fontSize="10.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="646" y="161" fill="#e2e2e0" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
               Working BNB float execution
             </text>
-            <text x="646" y="181" fill="#a3a3a1" fontSize="10.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="646" y="181" fill="#a3a3a1" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
               Atomic BSC DEX &amp; curve fills
             </text>
-            <text x="646" y="201" fill="#828280" fontSize="10" fontFamily="Chivo Mono, monospace">
+            <text x="646" y="201" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               $0 resting user custody
             </text>
-            <rect x="646" y="217" width="170" height="28" rx="6" fill="#0b0b0b" stroke="rgba(255,255,255,0.18)" />
-            <text x="731" y="235" textAnchor="middle" fill="#c8c8c6" fontSize="9.5" fontFamily="Chivo Mono, monospace">
+            <rect x="646" y="217" width="170" height="28" rx="14" fill="rgba(244,244,242,0.1)" />
+            <text x="731" y="235" textAnchor="middle" fill="#c8c8c6" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               {enclaveNodeLabel}
             </text>
 
@@ -343,41 +352,41 @@ export function SdkPreviewTab(props: {
             <path d="M 832 170 L 894 170" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
 
             {/* RIGHT DESTINATION 1: Four.meme TokenManager2 */}
-            <rect x="898" y="47" width="202" height="70" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
+            <rect x="898" y="47" width="202" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
             <image href="/logos/fourmeme.png" x="910" y="64" width="20" height="20" />
             <text x="938" y="72" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Four.meme Curve
             </text>
-            <text x="938" y="90" fill="#8f8f8d" fontSize="9.5" fontFamily="Chivo Mono, monospace">
-              TokenManager2 · Fresh W
+            <text x="938" y="90" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+              TokenManager2 · Fresh wallet
             </text>
-            <text x="938" y="105" fill="#6f6f6d" fontSize="9" fontFamily="Chivo Mono, monospace">
+            <text x="938" y="105" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               0x5c95…762b
             </text>
 
             {/* RIGHT DESTINATION 2: PancakeSwap V2/V3 */}
-            <rect x="898" y="135" width="202" height="70" rx="8" fill="#111111" stroke="rgba(255,255,255,0.14)" />
+            <rect x="898" y="135" width="202" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
             <image href="/logos/pancakeswap.png" x="910" y="152" width="20" height="20" />
             <text x="938" y="160" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               PancakeSwap V2/V3
             </text>
-            <text x="938" y="178" fill="#8f8f8d" fontSize="9.5" fontFamily="Chivo Mono, monospace">
-              SmartRouter · Fresh W
+            <text x="938" y="178" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+              SmartRouter · Fresh wallet
             </text>
-            <text x="938" y="193" fill="#6f6f6d" fontSize="9" fontFamily="Chivo Mono, monospace">
+            <text x="938" y="193" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Graduated &amp; Spot BEP-20
             </text>
 
-            {/* RIGHT DESTINATION 3: Flap Graduated & Fresh W_k */}
-            <rect x="898" y="223" width="202" height="70" rx="8" fill="#0d0d0d" stroke="rgba(255,255,255,0.24)" strokeDasharray="3 3" />
+            {/* RIGHT DESTINATION 3: Flap Graduated & Fresh wallet */}
+            <rect x="898" y="223" width="202" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
             <image href="/logos/flap.png" x="910" y="240" width="20" height="20" />
             <text x="938" y="248" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
-              Flap → Fresh W_k
+              Flap → Fresh wallet
             </text>
-            <text x="938" y="266" fill="#8f8f8d" fontSize="9.5" fontFamily="Chivo Mono, monospace">
+            <text x="938" y="266" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               m/44&apos;/60&apos;/0&apos;/0/k · 0 prior txs
             </text>
-            <text x="938" y="281" fill="#6f6f6d" fontSize="9" fontFamily="Chivo Mono, monospace">
+            <text x="938" y="281" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Zero link to deposit source
             </text>
           </svg>
@@ -385,13 +394,6 @@ export function SdkPreviewTab(props: {
 
         {/* Technical Mobile Vertical Architecture Blueprint (<= 959px) */}
         <div className="ep-hub-mobile" aria-label="BlindFill BNB flow summary">
-          <HalftoneDotField
-            variant="plate"
-            focalX={0.5}
-            focalY={0.42}
-            opacity={0.62}
-            className="ep-blueprint-halftone"
-          />
 
           <div className="ep-hub-mob-inner">
             <div className="ep-hub-mob-card">
@@ -446,7 +448,7 @@ export function SdkPreviewTab(props: {
 
             <div className="ep-hub-mob-card is-solver">
               <div className="ep-hub-mob-top">
-                <img src="/brand/mark-dots-header-1.25x.svg" alt="BlindFill" width={20} height={20} />
+                <img className="solver-face" src="/brand/pfp-header.png" alt="BlindFill" width={20} height={20} />
                 <div className="ep-hub-mob-core-meta">
                   <span className="ep-hub-title">BlindFill BNB Solver</span>
                   <span className="ep-hub-sub num">Working BNB float · $0 resting custody</span>
@@ -459,7 +461,7 @@ export function SdkPreviewTab(props: {
               <span className="ep-hub-mob-rail is-bright" />
               <span className="ep-hub-mob-conn-lbl num">
                 <ArrowDown size={11} strokeWidth={2.2} />
-                <span>atomic BSC swap → fresh W_k</span>
+                <span>atomic BSC swap → fresh wallet</span>
               </span>
             </div>
 
@@ -484,17 +486,15 @@ export function SdkPreviewTab(props: {
       <section className="ep-proof-strip" aria-label="BNB mainnet metrics">
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
-            <span className="ep-proof-num num">4.6–5.6s</span>
-            <img src="/chains/bnb.svg" alt="BNB Chain" width={18} height={18} />
+            <span className="ep-proof-num num">4.6-5.6s</span>
           </div>
-          <div className="ep-proof-label">Measured mainnet BNB fills</div>
-          <div className="ep-proof-sub">CAKE 4.62s (PCS) · BLIQ 5.63s (Four.meme)</div>
+          <div className="ep-proof-label">Private fill</div>
+          <div className="ep-proof-sub">CAKE 4.62s, BLIQ 5.63s</div>
         </div>
 
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
             <span className="ep-proof-num num">$0.000</span>
-            <img src="/logos/near-intents.jpg" alt="NEAR Intents" width={20} height={20} className="ep-logo-sq" />
           </div>
           <div className="ep-proof-label">Private settlement fee</div>
           <div className="ep-proof-sub num">intents.far shard transfer</div>
@@ -503,23 +503,17 @@ export function SdkPreviewTab(props: {
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
             <span className="ep-proof-num num">0</span>
-            <ShieldCheck size={19} className="ep-ico-mono" strokeWidth={1.9} aria-hidden="true" />
           </div>
           <div className="ep-proof-label">Public BSC wallet links</div>
-          <div className="ep-proof-sub">Fresh unlinkable BSC wallet W derived per fill</div>
+          <div className="ep-proof-sub">A fresh wallet for every fill</div>
         </div>
 
         <div className="ep-proof-metric">
           <div className="ep-proof-metric-top">
-            <span className="ep-proof-num num">3 Venues</span>
-            <span className="ep-logo-stack">
-              <img src="/logos/fourmeme.png" alt="Four.meme" width={17} height={17} className="venue-pill-ico" />
-              <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={17} height={17} className="venue-pill-ico" />
-              <img src="/logos/flap.png" alt="Flap" width={17} height={17} className="venue-pill-ico" />
-            </span>
+            <span className="ep-proof-num num">3 venues</span>
           </div>
-          <div className="ep-proof-label">Live BSC venues &amp; discovery</div>
-          <div className="ep-proof-sub">Four.meme curves, PancakeSwap V2/V3 &amp; Flap</div>
+          <div className="ep-proof-label">Live on BNB Chain</div>
+          <div className="ep-proof-sub">Four.meme, PancakeSwap, Flap</div>
         </div>
       </section>
 
@@ -544,7 +538,6 @@ export function SdkPreviewTab(props: {
                 <div className="ep-spec-title">Live Today on BNB Chain</div>
                 <div className="ep-spec-sub">Attested Intel TDX Enclave (Phala dstack) + NEAR Intents</div>
               </div>
-              <span className="ep-spec-tag num">MAINNET</span>
             </div>
 
             <div className="ep-spec-rows">
@@ -571,7 +564,6 @@ export function SdkPreviewTab(props: {
                   </div>
                 </div>
               </div>
-              <span className="ep-spec-tag is-solid num">THREAT MODEL</span>
             </div>
 
             <div className="ep-spec-rows">
@@ -612,7 +604,7 @@ export function SdkPreviewTab(props: {
             </div>
             <div className="ep-pillar-title">Zero-Link Private Settlement</div>
             <p className="ep-pillar-copy">
-              Trader balances stay inside self-custodial NEAR Confidential Intents. The solver fills on BSC from shared working float so zero public link exists between your deposit and fresh wallet W.
+              Trader balances stay inside self-custodial NEAR Confidential Intents. The solver fills on BSC from shared working float so zero public link exists between your deposit and the fresh wallet.
             </p>
           </article>
 
@@ -702,7 +694,7 @@ export function SdkPreviewTab(props: {
           <div className="ep-pane-head">
             <span className="ep-pane-title">
               <img src="/logos/near-intents.jpg" alt="" width={18} height={18} className="ep-logo-sq" />
-              <span>Live BNB Rebalance &amp; Mainnet Receipts</span>
+              <span>Mainnet Receipts &amp; Live BNB Rebalance</span>
             </span>
             <span
               className={
@@ -717,13 +709,42 @@ export function SdkPreviewTab(props: {
                 ? "Sealed Enclave (Verified)"
                 : props.attestation?.mode === "phase1-non-tee"
                   ? "Phase 1 Non-TEE"
-                  : props.attestation
-                    ? "Attestation Check Failed"
-                    : "Checking..."}
+                  : !props.attestation
+                    ? props.attestationDown
+                      ? "No answer"
+                      : "Checking..."
+                    : verifiedAtt.checking
+                      ? "Checking..."
+                      : "Attestation Check Failed"}
             </span>
           </div>
 
           <div className="ep-pane-body">
+            <div className="ep-kv-section">
+              <div className="ep-kv-head">
+                <span className="ep-kv-title">Mainnet BSC Receipts</span>
+                <span className="muted-xs">BscScan · chainId 56</span>
+              </div>
+              <div className="ep-kv-list">
+                {VERIFIED_MAINNET_PROOFS.map((proof) => (
+                  <div key={proof.txHash} className="ep-kv-row">
+                    <span className="ep-kv-left">
+                      <img src={proof.icon} alt="" width={15} height={15} className="venue-pill-ico" />
+                      <span>{proof.label}</span>
+                    </span>
+                    <a
+                      href={`https://bscscan.com/tx/${proof.txHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ep-kv-val num"
+                    >
+                      {proof.meta} ↗
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="ep-kv-section">
               <div className="ep-kv-head">
                 <span className="ep-kv-title">Live 1Click BNB Solver Rebalance Quotes</span>
@@ -761,38 +782,13 @@ export function SdkPreviewTab(props: {
               )}
             </div>
 
-            <div className="ep-kv-section">
-              <div className="ep-kv-head">
-                <span className="ep-kv-title">Mainnet BSC Receipts</span>
-                <span className="muted-xs">BscScan · chainId 56</span>
-              </div>
-              <div className="ep-kv-list">
-                {VERIFIED_MAINNET_PROOFS.map((proof) => (
-                  <div key={proof.txHash} className="ep-kv-row">
-                    <span className="ep-kv-left">
-                      <img src={proof.icon} alt="" width={15} height={15} className="venue-pill-ico" />
-                      <span>{proof.label}</span>
-                    </span>
-                    <a
-                      href={`https://bscscan.com/tx/${proof.txHash}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ep-kv-val num"
-                      style={{ color: "#f4f4f2", textDecoration: "underline", textUnderlineOffset: "3px" }}
-                    >
-                      {proof.meta} ↗
-                    </a>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <p className="ep-body-copy" style={{ marginTop: 18, marginBottom: 0 }}>
               {props.attestation?.disclosure ??
                 "Solver BNB float rebalances asynchronously through NEAR Intents 1Click while live execution runs inside a hardware-attested Intel TDX enclave (Phala dstack)."}
             </p>
           </div>
         </section>
+      </div>
       </div>
     </div>
   );

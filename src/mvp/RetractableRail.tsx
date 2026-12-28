@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronsLeft, ChevronsRight, Loader2, Search, Star } from "lucide-react";
 import type { CatalogToken } from "../api.js";
+import { Pane } from "../look/Glass.js";
 import { VENUE_FILTER_OPTIONS } from "../components/TokenFeedRail.js";
 import { ContractTail, CurveChip, TokenAvatar } from "../components/TokenIdentity.js";
 import { contractTail, matchesBnbVenue, matchesTokenQuery, prioritizeCurves, type BnbVenueFilter } from "../lib/launchpad.js";
-import { lookupBep20Token } from "../lib/api.js";
 import { formatCompactUsd, formatTokenPrice, formatTriPct } from "./format.js";
+import { useAddressLookup } from "./useAddressLookup.js";
 
 type SortTab = "trending" | "gainers" | "volume" | "watchlist";
 
@@ -16,8 +17,6 @@ const SORT_TABS: readonly { id: SortTab; label: string }[] = [
   { id: "watchlist", label: "Watchlist" },
 ];
 
-const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
-
 export function TokenFeedBody(props: {
   readonly catalog: readonly CatalogToken[];
   readonly selectedKey: string;
@@ -27,43 +26,13 @@ export function TokenFeedBody(props: {
   readonly watchlist: ReadonlySet<string>;
   readonly onToggleWatch: (key: string) => void;
   readonly onSelectToken: (t: CatalogToken) => void;
+  /** In the picker sheet: chain logos, bigger rows, the price on the right. */
+  readonly sheet?: boolean;
 }) {
   const [sortTab, setSortTab] = useState<SortTab>("trending");
   const [venueFilter, setVenueFilter] = useState<BnbVenueFilter>("all");
-  const [lookupToken, setLookupToken] = useState<CatalogToken | null>(null);
-  const [lookupBusy, setLookupBusy] = useState(false);
-
   const trimmedQuery = props.query.trim();
-  const isPastedBep20 = EVM_ADDR_RE.test(trimmedQuery);
-  const catalogMatchForPaste = useMemo(
-    () =>
-      isPastedBep20
-        ? props.catalog.find((t) => t.address.toLowerCase() === trimmedQuery.toLowerCase()) ?? null
-        : null,
-    [isPastedBep20, props.catalog, trimmedQuery],
-  );
-
-  useEffect(() => {
-    if (!isPastedBep20 || catalogMatchForPaste) {
-      setLookupToken(null);
-      setLookupBusy(false);
-      return;
-    }
-    const ctrl = new AbortController();
-    setLookupBusy(true);
-    void lookupBep20Token(trimmedQuery, props.catalog as never, ctrl.signal)
-      .then((found) => {
-        if (ctrl.signal.aborted) return;
-        setLookupToken(found ? { ...found } : null);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setLookupToken(null);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLookupBusy(false);
-      });
-    return () => ctrl.abort();
-  }, [isPastedBep20, catalogMatchForPaste, trimmedQuery, props.catalog]);
+  const { lookupToken, lookupBusy } = useAddressLookup(props.query, props.catalog);
 
   const filtered = useMemo(() => {
     const q = trimmedQuery.toLowerCase();
@@ -91,6 +60,28 @@ export function TokenFeedBody(props: {
 
   return (
     <>
+      {/* Search / Paste BEP-20 Input */}
+      <div className="mvp-rail-search">
+        <Search size={13} strokeWidth={2} />
+        <input
+          type="text"
+          placeholder="Symbol or 0x BEP-20 address"
+          value={props.query}
+          onChange={(e) => props.onQueryChange(e.target.value)}
+          aria-label="Filter BNB tokens or paste 0x BEP-20 address"
+        />
+        {props.query && (
+          <button
+            type="button"
+            className="mvp-rail-search-clear"
+            onClick={() => props.onQueryChange("")}
+            aria-label="Clear filter"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
       {/* Sort Tabs */}
       <div className="mvp-rail-sorts" role="tablist" aria-label="Sort tokens">
         {SORT_TABS.map((tab) => (
@@ -99,10 +90,12 @@ export function TokenFeedBody(props: {
             type="button"
             role="tab"
             aria-selected={sortTab === tab.id}
+            aria-label={tab.label}
+            title={tab.id === "watchlist" ? tab.label : undefined}
             className={`mvp-rail-sort-btn ${sortTab === tab.id ? "active" : ""}`}
             onClick={() => setSortTab(tab.id)}
           >
-            {tab.label}
+            {tab.id === "watchlist" ? <Star size={14} aria-hidden="true" /> : tab.label}
           </button>
         ))}
       </div>
@@ -132,28 +125,6 @@ export function TokenFeedBody(props: {
         ))}
       </div>
 
-      {/* Search / Paste BEP-20 Input */}
-      <div className="mvp-rail-search">
-        <Search size={13} strokeWidth={2} />
-        <input
-          type="text"
-          placeholder="Symbol or 0x BEP-20 address"
-          value={props.query}
-          onChange={(e) => props.onQueryChange(e.target.value)}
-          aria-label="Filter BNB tokens or paste 0x BEP-20 address"
-        />
-        {props.query && (
-          <button
-            type="button"
-            className="mvp-rail-search-clear"
-            onClick={() => props.onQueryChange("")}
-            aria-label="Clear filter"
-          >
-            ×
-          </button>
-        )}
-      </div>
-
       {/* Token Rows */}
       <div className="mvp-rail-list">
         {lookupBusy && (
@@ -166,7 +137,7 @@ export function TokenFeedBody(props: {
             {sortTab === "watchlist"
               ? "Star tokens to build your watchlist."
               : props.catalog.length === 0
-                ? "Loading BNB catalog..."
+                ? "Loading tokens"
                 : "No matching BNB tokens"}
           </div>
         ) : (
@@ -180,6 +151,7 @@ export function TokenFeedBody(props: {
               t.mcapUsd && t.mcapUsd > 0
                 ? { val: formatCompactUsd(t.mcapUsd), unit: "MC" }
                 : { val: formatCompactUsd(t.vol24hUsd), unit: "VOL" };
+            const size = `${primaryMetric.val} ${primaryMetric.unit === "MC" ? "mcap" : "vol"}`;
 
             return (
               <div
@@ -192,23 +164,23 @@ export function TokenFeedBody(props: {
                   onClick={() => props.onSelectToken(t)}
                 >
                   <div className="mvp-tok-left">
-                    <TokenAvatar token={t} size={32} />
+                    <TokenAvatar token={t} size={props.sheet ? 44 : 32} />
                     <div className="mvp-tok-meta">
                       <div className="mvp-tok-sym-row">
                         <span className="mvp-tok-sym">{t.symbol}</span>
                         <ContractTail token={t} catalog={props.catalog} />
                         <CurveChip token={t} />
-                        {t.executable === false && <span className="tok-readonly-tag">Read-only</span>}
                       </div>
                       <div className="mvp-tok-price num">
-                        <span>{formatTokenPrice(t.priceUsd)}</span>
+                        <span>{props.sheet ? size : formatTokenPrice(t.priceUsd)}</span>
+                        {t.executable === false && <span className="tok-readonly-tag">Read-only</span>}
                       </div>
                     </div>
                   </div>
                   <div className="mvp-tok-right num">
                     <div className="mvp-tok-mc">
-                      <span>{primaryMetric.val}</span>
-                      <span className="mvp-tok-mc-unit">{primaryMetric.unit}</span>
+                      <span>{props.sheet ? formatTokenPrice(t.priceUsd) : primaryMetric.val}</span>
+                      {!props.sheet && <span className="mvp-tok-mc-unit">{primaryMetric.unit}</span>}
                     </div>
                     <div className={`mvp-tok-chg ${tri.cls}`}>{tri.text}</div>
                   </div>
@@ -223,7 +195,7 @@ export function TokenFeedBody(props: {
                     props.onToggleWatch(key);
                   }}
                 >
-                  <Star size={12} fill={starred ? "currentColor" : "none"} />
+                  <Star size={props.sheet ? 17 : 12} fill={starred ? "currentColor" : "none"} />
                 </button>
               </div>
             );
@@ -248,10 +220,11 @@ export function RetractableRail(props: {
 }) {
   return (
     <aside
-      className={`mvp-rail ${props.collapsed ? "is-collapsed" : "is-expanded"}`}
+      className={`mvp-rail glass ${props.collapsed ? "is-collapsed" : "is-expanded"}`}
       aria-label="BNB tokens feed"
       data-testid="mvp-rail"
     >
+      <Pane />
       {props.collapsed ? (
         <>
           <button

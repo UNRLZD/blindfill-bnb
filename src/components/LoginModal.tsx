@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Lock, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { loginInvite, type DemoAuthSession } from "../api.js";
 import { formatUserError } from "../lib/formatError.js";
 import "../styles/poc.css";
+import { Logo } from "../look/Logo.js";
 
 export function LoginModal(props: {
   readonly open: boolean;
@@ -65,52 +66,33 @@ export function LoginModal(props: {
       }}
     >
       <div className="login-modal-card">
-        <div className="login-modal-head">
-          <div className="login-modal-brand">
-            <img
-              src="/brand/wordmark-dots-header-1.25x.svg"
-              alt="UNRLZD"
-              className="login-modal-wordmark"
-            />
-            <span className="login-modal-pill">BNB Chain</span>
-          </div>
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={props.onClose}
-            aria-label="Close login modal"
-            data-testid="login-modal-close"
-          >
-            <X size={15} strokeWidth={2} aria-hidden="true" />
-          </button>
-        </div>
-
+        <button
+          type="button"
+          className="proof-close"
+          onClick={props.onClose}
+          aria-label="Close login modal"
+          data-testid="login-modal-close"
+        >
+          <X size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <Logo className="login-modal-wordmark" />
         <h2 id="login-modal-title" className="login-modal-title">
           Sign in to trade privately
         </h2>
-        <p className="login-modal-sub">
-          Enter a pre-funded BNB Chain demo code (no wallet connect needed). HackQuest judges: use a code from our submission notes, or DM{" "}
-          <a
-            href="https://t.me/cudam321"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: "#f4f4f2", textDecoration: "underline", textUnderlineOffset: "2px" }}
-          >
-            @cudam321
-          </a>{" "}
-          for an instant code.
-        </p>
+        <p className="login-modal-sub">A demo code comes with $10 to trade. No wallet needed.</p>
 
         <form onSubmit={handleSubmit} className="login-modal-form">
-          <div className="eg-cmd-bar">
-            <Lock className="eg-cmd-ico" size={15} strokeWidth={1.8} aria-hidden="true" />
+          <div className="eg-cmd-bar" data-wrong={error ? "true" : undefined}>
             <input
               ref={inputRef}
               className="eg-cmd-input num"
               type="password"
               placeholder="Enter invite code"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setError(null);
+              }}
               autoComplete="off"
               aria-label="Invite code"
               data-testid="login-code-input"
@@ -119,41 +101,43 @@ export function LoginModal(props: {
               className="eg-cmd-btn"
               type="submit"
               disabled={loading}
+              data-ready={code.trim() ? "true" : undefined}
               data-testid="login-submit-btn"
             >
-              <span>{loading ? "Entering..." : "Enter"}</span>
+              <span>{loading ? "Entering" : "Enter"}</span>
               {!loading && <ArrowRight size={14} strokeWidth={2.2} aria-hidden="true" />}
             </button>
           </div>
+          {error ? (
+            <p className="eg-cmd-note eg-error" role="alert" data-testid="login-modal-error">
+              {error}
+            </p>
+          ) : (
+            <p className="eg-cmd-note">
+              <span>
+                HackQuest judges: your code is in our submission notes, or ask{" "}
+                <a href="https://t.me/cudam321" target="_blank" rel="noopener noreferrer">
+                  @cudam321
+                </a>
+                .
+              </span>
+            </p>
+          )}
         </form>
 
-        {error && (
-          <div className="eg-error" role="alert" data-testid="login-modal-error">
-            {error}
-          </div>
-        )}
-
         <div className="login-modal-foot">
-          <span className="login-modal-stack">
-            <img src="/chains/bnb.svg" alt="BNB" width={14} height={14} />
-            <span>BNB</span>
-          </span>
-          <span className="login-modal-stack">
-            <img src="/logos/fourmeme.png" alt="Four.meme" width={14} height={14} className="venue-pill-ico" />
-            <span>Four.meme</span>
-          </span>
-          <span className="login-modal-stack">
-            <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={14} height={14} className="venue-pill-ico" />
-            <span>PancakeSwap</span>
-          </span>
-          <span className="login-modal-stack">
-            <img src="/logos/flap.png" alt="Flap" width={14} height={14} className="venue-pill-ico" />
-            <span>Flap</span>
-          </span>
-          <span className="login-modal-stack">
-            <img src="/logos/near-intents.jpg" alt="NEAR Intents" width={14} height={14} className="venue-pill-ico" />
-            <span>NEAR Intents</span>
-          </span>
+          {[
+            ["/chains/bnb.svg", "BNB"],
+            ["/logos/fourmeme.png", "Four.meme"],
+            ["/logos/pancakeswap.png", "PancakeSwap"],
+            ["/logos/flap.png", "Flap"],
+            ["/logos/near-intents.jpg", "NEAR Intents"],
+          ].map(([src, name]) => (
+            <span key={name} className="login-modal-stack">
+              <img src={src} alt="" width={16} height={16} className="venue-pill-ico" />
+              <span>{name}</span>
+            </span>
+          ))}
         </div>
       </div>
     </div>

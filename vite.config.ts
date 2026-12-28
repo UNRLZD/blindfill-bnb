@@ -16,5 +16,7 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: false,
+    // the site's own rules (public/_headers) refuse a font written into the CSS, so fonts stay files
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
   },
 });

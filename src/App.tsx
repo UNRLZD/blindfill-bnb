@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AttestationReport, ChainId, SolverFillResponse, TraceStep } from "@unrlzd/blindfill";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, LogOut, Search, X } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import {
   executePrivateBuy,
@@ -29,11 +29,9 @@ import {
   formatMaxUsd,
   validateBuyRequest,
 } from "./lib/buyLimits.js";
-import { matchesTokenQuery } from "./lib/launchpad.js";
 import { formatUserError, type ErrorStage } from "./lib/formatError.js";
 import {
   applyExactSellFillToPosition,
-  groupOpenPositionsByToken,
   planMultiWalletSell,
   tokenGroupKey,
 } from "./lib/positionGroups.js";
@@ -42,6 +40,13 @@ import { FlowVisualizer } from "./components/FlowVisualizer.js";
 import { FooterLinks } from "./components/FooterLinks.js";
 import { LoginModal } from "./components/LoginModal.js";
 import { ModeSwitcher, type AppMode } from "./components/ModeSwitcher.js";
+import { Logo } from "./look/Logo.js";
+import { GlassHost, Pane } from "./look/Glass.js";
+import { closeTrade, showTrade, type TradeNotice } from "./look/TradeToast.js";
+import { useAddressLookup } from "./mvp/useAddressLookup.js";
+import { MAINNET_BUY } from "./proof/MainnetBuy.js";
+import { ProofWindow, type ProofView } from "./proof/ProofWindow.js";
+import { matchesTokenQuery, resolveLaunchpad } from "./lib/launchpad.js";
 import { MvpTrenches, type ExecMode, type LastExecutionBanner } from "./components/MvpTrenches.js";
 import { SdkPreviewTab } from "./components/SdkPreviewTab.js";
 import { SettlementNotice } from "./components/SettlementNotice.js";
@@ -88,6 +93,8 @@ function loadWatchlist(): Set<string> {
   }
 }
 
+const FEED_ERROR = "The token list did not load. Trying again in a few seconds.";
+
 export function App() {
   const [session, setSession] = useState<DemoAuthSession | null>(null);
   const [appMode, setAppMode] = useState<AppMode>("mvp");
@@ -126,6 +133,8 @@ export function App() {
   const [lastPayload, setLastPayload] = useState<string | null>(null);
 
   const [attestation, setAttestation] = useState<AttestationReport | null>(null);
+  const [attestationDown, setAttestationDown] = useState(false);
+  const [proofView, setProofView] = useState<ProofView | null>(null);
   const [rebalRoutes, setRebalRoutes] = useState<RebalanceRoute[]>([]);
   const [tickFlash, setTickFlash] = useState<Record<string, "up" | "down">>({});
   const [lastPollAt, setLastPollAt] = useState<number>(Date.now());
@@ -198,7 +207,8 @@ export function App() {
       if (pollBusy) return;
       pollBusy = true;
       try {
-        const rows = await fetchCatalog();
+        // a token without a live price goes last, so the screen never opens on an empty one
+        const rows = (await fetchCatalog()).sort((a, b) => Number(b.priceUsd > 0) - Number(a.priceUsd > 0));
         if (!active) return;
         const flashes: Record<string, "up" | "down"> = {};
         const liveCatalogKeys = new Set<string>();
@@ -214,6 +224,7 @@ export function App() {
           prevPricesRef.current.set(k, t.priceUsd);
         }
         setCatalog(rows);
+        setError((cur) => (cur === FEED_ERROR ? null : cur));
         liveCatalogKeysRef.current = liveCatalogKeys;
         setExtraPrices((prev) => {
           let changed = false;
@@ -240,10 +251,9 @@ export function App() {
             if (active) setTickFlash({});
           }, 900);
         }
-      } catch (e) {
+      } catch {
         if (active && prevPricesRef.current.size === 0) {
-          const formatted = formatUserError(e);
-          setError(`Token feed temporarily unavailable. ${formatted.message}`);
+          setError(FEED_ERROR);
           setErrorStage(null);
         }
       } finally {
@@ -281,7 +291,9 @@ export function App() {
     const tickerId = setInterval(loadTickers, 30_000);
     const healthId = setInterval(loadSettlementHealth, 30_000);
 
-    fetchAttestation().then((a) => active && setAttestation(a)).catch(() => {});
+    fetchAttestation()
+      .then((a) => active && setAttestation(a))
+      .catch(() => active && setAttestationDown(true));
     fetchRebalanceQuotes().then((r) => active && setRebalRoutes(r)).catch(() => {});
 
     return () => {
@@ -345,10 +357,13 @@ export function App() {
     } catch {}
   }, [session, positions, walletIndex]);
 
+  const { lookupToken, lookupBusy } = useAddressLookup(searchQuery, catalog);
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return q ? catalog.filter((t) => matchesTokenQuery(t, q)) : [];
-  }, [catalog, searchQuery]);
+    if (!q) return [];
+    const hits = catalog.filter((t) => matchesTokenQuery(t, q));
+    return lookupToken && hits.length === 0 ? [lookupToken] : hits;
+  }, [catalog, searchQuery, lookupToken]);
   const searchHits = searchResults.slice(0, 7);
   const mobileSearchHits = searchQuery.trim() ? searchResults.slice(0, 12) : catalog.slice(0, 10);
 
@@ -429,11 +444,6 @@ export function App() {
     });
   }, []);
 
-  const openPositionsCount = useMemo(
-    () => groupOpenPositionsByToken(positions, catalog, extraPrices).length,
-    [positions, catalog, extraPrices],
-  );
-
   const activeSelectedKey = selectedToken ? `${selectedToken.chain}:${selectedToken.address.toLowerCase()}` : "";
   const isLoggedIn = Boolean(session);
   const effectiveMaxSwapUsd = session?.maxSwapUsd ?? 5;
@@ -447,6 +457,59 @@ export function App() {
     setError(null);
     setErrorStage(null);
     if (!busy && traceSteps.length === 0) setExecChain(null);
+  }
+
+  const replayEnd = useRef(0);
+  useEffect(() => {
+    if (!session || !replayEnd.current) return;
+    clearTimeout(replayEnd.current);
+    replayEnd.current = 0;
+    closeTrade();
+  }, [session]);
+  /** the notice of our own published mainnet buy, over the time it took; nothing is sent */
+  function replayMainnetBuy() {
+    clearTimeout(replayEnd.current);
+    const notice: TradeNotice = {
+      kind: "buy",
+      phase: "run",
+      symbol: MAINNET_BUY.symbol,
+      chain: "bnb",
+      token: catalog.find((t) => t.address.toLowerCase() === MAINNET_BUY.contract),
+      dex: MAINNET_BUY.venue,
+      startedAt: performance.now(),
+      step: "replay",
+      title: `Replay: buying ${MAINNET_BUY.symbol}`,
+    };
+    showTrade(notice);
+    replayEnd.current = window.setTimeout(() => {
+      replayEnd.current = 0;
+      showTrade({
+        ...notice,
+        phase: "done",
+        title: `Replay: bought ${MAINNET_BUY.symbol}`,
+        detail: `Into a new wallet in ${(MAINNET_BUY.ms / 1000).toFixed(1)}s, ${MAINNET_BUY.day}`,
+        receipt: { address: MAINNET_BUY.wallet, trader: "Our account", url: MAINNET_BUY.url },
+        onProof: () => {
+          closeTrade();
+          setProofView("visibility");
+        },
+      });
+    }, MAINNET_BUY.ms);
+  }
+
+  function openProof(view: ProofView) {
+    if (!busy) closeTrade();
+    setProofView(view);
+  }
+
+  async function checkAttestation() {
+    try {
+      setAttestation(await fetchAttestation());
+      setAttestationDown(false);
+    } catch {
+      setAttestation(null);
+      setAttestationDown(true);
+    }
   }
 
   async function handleBuy() {
@@ -473,6 +536,21 @@ export function App() {
     setTraceSteps([]);
     const t0 = performance.now();
     let latestPos: PositionRecord | null = null;
+    let filled = 0;
+    let notice: TradeNotice = {
+      kind: "buy",
+      phase: "run",
+      symbol: selectedToken.symbol,
+      chain: selectedToken.chain,
+      token: selectedToken,
+      dex: resolveLaunchpad(selectedToken).executionVenue,
+      startedAt: t0,
+    };
+    const say = (next: Partial<TradeNotice>) => {
+      notice = { ...notice, ...next };
+      showTrade(notice);
+    };
+    say({});
     try {
       if (execMode === "split") {
         const res = await executeStealthSplitBuy({
@@ -484,12 +562,15 @@ export function App() {
           slippageBps,
           cb: {
             onTraceUpdate: (steps, raw) => {
-              setTraceSteps(steps);
+              // named by wallet, as a sale over several is
+              setTraceSteps(filled > 0 ? steps.map((st) => ({ ...st, step: `leg${filled + 1}-${st.step}` })) : steps);
+              say({ step: steps[steps.length - 1]?.step, wallet: filled + 1 });
               if (raw) setLastPayload(raw);
             },
             onWalletAttempted: (usedIdx) => setWalletIndex((prev) => Math.max(prev, usedIdx + 1)),
             onPosition: (pos) => {
               latestPos = pos;
+              filled += 1;
               setPositions((p) => [pos, ...p]);
               void readFarUsdcBalance(session).then(setFarUsdc).catch(() => {});
             },
@@ -506,11 +587,13 @@ export function App() {
           cb: {
             onTraceUpdate: (steps, raw) => {
               setTraceSteps(steps);
+              say({ step: steps[steps.length - 1]?.step, wallet: filled + 1 });
               if (raw) setLastPayload(raw);
             },
             onWalletAttempted: (usedIdx) => setWalletIndex((prev) => Math.max(prev, usedIdx + 1)),
             onPosition: (pos) => {
               latestPos = pos;
+              filled += 1;
               setPositions((p) => [pos, ...p]);
               void readFarUsdcBalance(session).then(setFarUsdc).catch(() => {});
             },
@@ -527,14 +610,27 @@ export function App() {
         explorerUrl: latestPos?.buyExplorerUrl,
         txHash: latestPos?.buyTxHash,
       });
-      toast.success(`Bought $${amt.toFixed(2)} ${selectedToken.symbol}`, {
-        description: `Filled in ${(elapsed / 1000).toFixed(1)}s on ${CHAIN_META[selectedToken.chain].label}`,
+      say({
+        phase: "done",
+        title: `Bought $${amt.toFixed(2)} of ${selectedToken.symbol}`,
+        detail:
+          filled > 1
+            ? `Into ${filled} new wallets in ${(elapsed / 1000).toFixed(1)}s`
+            : `Into a new wallet in ${(elapsed / 1000).toFixed(1)}s`,
+        txUrl: latestPos?.buyExplorerUrl,
+        receipt: latestPos
+          ? { address: latestPos.walletAddressW, trader: session.farAccountId, url: latestPos.buyExplorerUrl }
+          : undefined,
+        onProof: () => {
+          closeTrade();
+          setProofView("visibility");
+        },
       });
     } catch (err) {
       const formatted = formatUserError(err);
       setError(formatted.message);
       setErrorStage(formatted.stage ?? null);
-      toast.error(formatted.message);
+      say({ phase: "failed", title: `${filled > 0 ? "Bought only a part of" : "Could not buy"} ${selectedToken.symbol}`, detail: formatted.message });
     } finally {
       setRunning(false);
       void readFarUsdcBalance(session).then(setFarUsdc).catch(() => {});
@@ -566,6 +662,21 @@ export function App() {
     setTraceSteps([]);
 
     const t0 = performance.now();
+    const sold = catalog.find((t) => tokenGroupKey(t.chain, t.address) === groupKey);
+    let notice: TradeNotice = {
+      kind: "sell",
+      phase: "run",
+      symbol: first.tokenSymbol,
+      chain: first.chain,
+      token: sold,
+      dex: sold ? resolveLaunchpad(sold).executionVenue : "PancakeSwap",
+      startedAt: t0,
+    };
+    const say = (next: Partial<TradeNotice>) => {
+      notice = { ...notice, ...next };
+      showTrade(notice);
+    };
+    say({});
     const completedSteps: TraceStep[] = [];
     let totalCreditedUsd = 0;
     let hasCreditedUsd = false;
@@ -596,6 +707,7 @@ export function App() {
                 : steps;
               lastLegSteps = labeled;
               setTraceSteps([...completedSteps, ...labeled]);
+              say({ step: steps[steps.length - 1]?.step, wallet: i + 1 });
             },
           },
         });
@@ -632,14 +744,12 @@ export function App() {
       });
 
       const creditLabel = hasCreditedUsd
-        ? `+$${totalCreditedUsd.toFixed(2)} credited`
+        ? `$${totalCreditedUsd.toFixed(2)} to private cash in ${(elapsed / 1000).toFixed(1)}s`
         : `Settled in ${(elapsed / 1000).toFixed(1)}s`;
       const title = isMulti
-        ? `Sold ${effectivePct}% ${first.tokenSymbol} across ${plan.length} wallets`
-        : `Sold ${effectivePct}% ${first.tokenSymbol}`;
-      toast.success(title, {
-        description: creditLabel,
-      });
+        ? `Sold ${effectivePct}% of ${first.tokenSymbol} from ${plan.length} wallets`
+        : `Sold ${effectivePct}% of ${first.tokenSymbol}`;
+      say({ phase: "done", title, detail: creditLabel, txUrl: lastFill?.explorerUrl });
     } catch (err) {
       const formatted = formatUserError(err);
       if (completedLegs > 0) {
@@ -656,11 +766,11 @@ export function App() {
         const msg = `Sold ${completedLegs}/${plan.length} wallets${creditPart}; next wallet failed: ${formatted.message}`;
         setError(msg);
         setErrorStage(formatted.stage ?? null);
-        toast.error(msg);
+        say({ phase: "failed", title: `Sold only a part of ${first.tokenSymbol}`, detail: msg, txUrl: lastFill?.explorerUrl });
       } else {
         setError(formatted.message);
         setErrorStage(formatted.stage ?? null);
-        toast.error(formatted.message);
+        say({ phase: "failed", title: `Could not sell ${first.tokenSymbol}`, detail: formatted.message });
       }
     } finally {
       setBusySellId(null);
@@ -731,6 +841,7 @@ export function App() {
 
   return (
     <div className="app-shell" data-mode={appMode}>
+      <GlassHost />
       <Toaster
         theme="dark"
         position="top-center"
@@ -749,17 +860,37 @@ export function App() {
         }}
       />
 
+      {proofView && (
+        <ProofWindow
+          view={proofView}
+          onView={setProofView}
+          onClose={() => setProofView(null)}
+          trade={{ farAccountId: session?.farAccountId ?? null, farUsdc, positions }}
+          attestation={attestation}
+          onCheckAgain={checkAttestation}
+        />
+      )}
+
       {/* Persistent 56px UNRLZD Top Bar */}
       <header className="topbar">
         <div className="topbar-left">
-          <img src="/brand/wordmark-dots-header-1.25x.svg" alt="UNRLZD" className="topbar-wordmark" />
+          <Logo className="topbar-logo" />
           <ModeSwitcher mode={appMode} onChange={setAppMode} />
+          <button
+            type="button"
+            className="topbar-proof"
+            data-testid="topbar-proof"
+            onClick={() => openProof("visibility")}
+          >
+            Privacy proof
+          </button>
         </div>
 
         <div className="topbar-center">
           {appMode === "mvp" ? (
             <div className="top-search-wrap">
-              <div className="top-search">
+              <div className="top-search glass">
+                <Pane />
                 <Search className="top-search-ico" size={14} strokeWidth={2} />
                 <input
                   ref={topSearchRef}
@@ -799,7 +930,7 @@ export function App() {
               {searchFocused && searchQuery.trim() !== "" && (
                 <div className="top-search-drop" role="listbox" aria-label="Search results">
                   {searchHits.length === 0 ? (
-                    <div className="top-search-empty">No matching tokens</div>
+                    <div className="top-search-empty">{lookupBusy ? "Looking up this address" : "No matching tokens"}</div>
                   ) : (
                     searchHits.map((t) => {
                       const ch = CHAIN_META[t.chain];
@@ -872,10 +1003,11 @@ export function App() {
           )}
           {session ? (
             <>
-              <div className="bal-readout num" title="Available USDC balance" data-testid="topbar-usdc-bal">
+              <div className="bal-readout glass num" title="Private cash" data-testid="topbar-usdc-bal">
+                <Pane />
                 <img src="/logos/usdc.svg" alt="" width={16} height={16} className="bal-ico" />
                 <span className="bal-val">{farUsdc !== null ? `$${farUsdc.toFixed(2)}` : "--"}</span>
-                <span className="bal-unit">USDC</span>
+                <span className="bal-unit">private</span>
               </div>
               <button
                 type="button"
@@ -891,7 +1023,8 @@ export function App() {
                   setLastPayload(null);
                 }}
               >
-                Log out
+                <LogOut size={15} aria-hidden="true" />
+                <span>Log out</span>
               </button>
             </>
           ) : (
@@ -959,7 +1092,7 @@ export function App() {
 
             <div className="mobile-search-results" role="listbox" aria-label="Token search results">
               {mobileSearchHits.length === 0 ? (
-                <div className="top-search-empty">No matching tokens</div>
+                <div className="top-search-empty">{lookupBusy ? "Looking up this address" : "No matching tokens"}</div>
               ) : (
                 mobileSearchHits.map((t) => {
                   const ch = CHAIN_META[t.chain];
@@ -1059,6 +1192,8 @@ export function App() {
             watchlist={watchlist}
             onToggleWatch={toggleWatch}
             onOpenTokenPicker={openTokenPicker}
+            attestationDown={attestationDown}
+            onOpenProof={openProof}
             onBuy={handleBuy}
             onSellGroup={(wallets, pct = 100) => void handleSellGroup(wallets, pct)}
             onInspectInPoc={() => {
@@ -1067,6 +1202,7 @@ export function App() {
               setPocMobileView("swap");
             }}
             isLoggedIn={isLoggedIn}
+            onReplay={replayMainnetBuy}
             onRequestLogin={openLogin}
           />
         ) : (
@@ -1093,7 +1229,7 @@ export function App() {
                       className={`poc-trade-mob-btn ${pocMobileView === "portfolio" ? "active" : ""}`}
                       onClick={() => setPocMobileView("portfolio")}
                     >
-                      {openPositionsCount > 0 ? `Portfolio (${openPositionsCount})` : "Portfolio"}
+                      Portfolio
                     </button>
                   </div>
                 </div>
@@ -1112,12 +1248,8 @@ export function App() {
                   />
 
                   <section className="poc-col poc-col-mid" aria-label="Swap and execution trace">
-                    <div className="poc-col-head">
-                      <span className="poc-col-title">Private Execution</span>
-                      <span className="muted-xs num">Max {pocMaxLabel}</span>
-                    </div>
-
-                    <div className="poc-col-scroll">
+                    <div className="glass poc-ticket-card">
+                      <Pane />
                       {selectedToken ? (
                         <>
                           <div className="poc-token-bar">
@@ -1261,12 +1393,13 @@ export function App() {
                         })}
                       </div>
 
-                      {pocBuyInlineWarn && (
+                      {/* one place, one height: the estimate, or why it cannot be bought */}
+                      <div className="poc-ticket-note">
+                      {pocBuyInlineWarn ? (
                         <div className="ticket-inline-warn" role="alert" data-testid="poc-buy-inline-warn">
                           {pocBuyInlineWarn}
                         </div>
-                      )}
-
+                      ) : (
                       <div className="ticket-preview">
                         <div className="ticket-preview-row">
                           <span>You receive</span>
@@ -1281,6 +1414,8 @@ export function App() {
                             )}
                           </span>
                         </div>
+                      </div>
+                      )}
                       </div>
 
                       <button
@@ -1320,8 +1455,7 @@ export function App() {
                         className="poc-slip-foot"
                         testIdPrefix="poc-slippage"
                       />
-
-                      {error && <div className="err-banner">{error}</div>}
+                    </div>
                     </div>
 
                     <FlowVisualizer
@@ -1332,7 +1466,6 @@ export function App() {
                       error={error}
                       errorStage={errorStage}
                     />
-                  </div>
                 </section>
 
                 <TrackerComparison
@@ -1356,10 +1489,11 @@ export function App() {
                 walletIndex={walletIndex}
                 attestation={attestation}
                 onRequestLogin={openLogin}
+                attestationDown={attestationDown}
               />
             )}
 
-            {pocTab === "sdk" && <SdkPreviewTab attestation={attestation} rebalanceRoutes={rebalRoutes} />}
+            {pocTab === "sdk" && <SdkPreviewTab attestation={attestation} attestationDown={attestationDown} rebalanceRoutes={rebalRoutes} />}
 
             <footer className="poc-footer-bar" data-testid="poc-footer-bar">
               <FooterLinks className="poc-footer-links" testId="poc-footer-links" />

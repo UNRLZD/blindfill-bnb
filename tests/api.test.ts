@@ -112,21 +112,20 @@ describe("BlindFill BNB API & client cryptography", () => {
     const customAddr = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
     fetchSpy.mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.includes("dexscreener.com")) {
+      if (url.includes("/bsc-token-lookup")) {
         return new Response(
           JSON.stringify({
-            pairs: [
-              {
-                chainId: "bsc",
-                dexId: "fourmeme",
-                baseToken: { address: customAddr, symbol: "TST", name: "Test Meme" },
-                priceUsd: "0.00042",
-                liquidity: { usd: 15000 },
-                volume: { h24: 48000 },
-                marketCap: 420000,
-                priceChange: { m5: 5.5, h24: 24.1 },
-              },
-            ],
+            pair: {
+              priceUsd: 0.00042,
+              liquidityUsd: 15000,
+              vol24hUsd: 48000,
+              mcapUsd: 420000,
+              change5mPct: 5.5,
+              change24hPct: 24.1,
+              venue: "Four.meme",
+              symbol: "TST",
+              name: "Test Meme",
+            },
           }),
           { status: 200 },
         );

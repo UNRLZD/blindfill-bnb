@@ -5,10 +5,12 @@ import type { CatalogToken, PositionRecord } from "../api.js";
 import {
   groupClosedPositionsByToken,
   groupOpenPositionsByToken,
+  tokenGroupKey,
   type AggregatedTokenPosition,
 } from "../lib/positionGroups.js";
 import { formatSignedPct, formatSignedUsd, formatTokenQty } from "../mvp/format.js";
-import { CHAIN_META } from "./TokenFeedRail.js";
+import { Pane } from "../look/Glass.js";
+import { CHAIN_META, TokenAvatar } from "./TokenFeedRail.js";
 import { DotLinkBreaker } from "./UnrlzdDotArt.js";
 import "../styles/poc.css";
 
@@ -59,6 +61,14 @@ export function TrackerComparison(props: {
   const openPnlUsd = openValueUsd - openSpentUsd;
   const openPnlPct = pricedSpentUsd > 0 ? (openPnlUsd / pricedSpentUsd) * 100 : 0;
 
+  /** the token's own face where the list knows it, else its chain */
+  function face(group: { readonly key: string; readonly chain: PositionRecord["chain"] }) {
+    const token = props.catalog.find((t) => tokenGroupKey(t.chain, t.address) === group.key);
+    if (token) return <TokenAvatar token={token} size={34} />;
+    const ch = CHAIN_META[group.chain];
+    return <img className="ep-pos-chain" src={ch.icon} alt={ch.label} width={34} height={34} />;
+  }
+
   function copyAccount() {
     if (!props.farAccountId) return;
     navigator.clipboard?.writeText(props.farAccountId).then(() => {
@@ -89,9 +99,10 @@ export function TrackerComparison(props: {
 
   return (
     <section className="ep-proof-col" aria-label="Your private view and tracker comparison">
+      <div className="glass ep-view-card">
+      <Pane />
       <div className="ep-proof-head">
         <span className="poc-col-title">Your Private View</span>
-        <span className="ep-state-text is-neutral">Client-only</span>
       </div>
 
       <div className="ep-proof-scroll">
@@ -153,7 +164,6 @@ export function TrackerComparison(props: {
         ) : (
           <div className="flat-list">
             {openGroups.map((group) => {
-              const ch = CHAIN_META[group.chain];
               const exp = explorerName(group.chain);
               const multi = group.wallets.length > 1;
               const isExpanded = multi && expandedKeys.has(group.key);
@@ -171,7 +181,7 @@ export function TrackerComparison(props: {
                 >
                   <div className="ep-pos-top-line">
                     <div className="ep-pos-id">
-                      <img src={ch.icon} alt={ch.label} width={15} height={15} />
+                      {face(group)}
                       <span className="td-sym">{group.tokenSymbol}</span>
                       {multi ? (
                         <button
@@ -186,7 +196,7 @@ export function TrackerComparison(props: {
                         </button>
                       ) : (
                         <span className="ep-wallet-tag num">
-                          W#{solo.walletIndex + 1} · {solo.walletAddressW.slice(0, 5)}…{solo.walletAddressW.slice(-4)}
+                          Wallet {solo.walletIndex + 1} · {solo.walletAddressW.slice(0, 5)}…{solo.walletAddressW.slice(-4)}
                         </span>
                       )}
                     </div>
@@ -203,8 +213,9 @@ export function TrackerComparison(props: {
                           ${group.totalSpentUsd.toFixed(2)} <span className="td-muted">entry</span>
                         </>
                       )}
-                      {" · "}
-                      {formatTokenQty(group.totalTokenQty)} {group.tokenSymbol}
+                      <span className="ep-pos-qty">
+                        {formatTokenQty(group.totalTokenQty)} {group.tokenSymbol}
+                      </span>
                     </span>
                   </div>
 
@@ -219,7 +230,7 @@ export function TrackerComparison(props: {
                         return (
                           <div key={w.id} className="ep-wallet-item num">
                             <span className="ep-wallet-item-l">
-                              <span className="ep-wallet-idx">W#{w.walletIndex + 1}</span>
+                              <span className="ep-wallet-idx">Wallet {w.walletIndex + 1}</span>
                               <span className="ep-wallet-addr">
                                 {w.walletAddressW.slice(0, 6)}…{w.walletAddressW.slice(-4)}
                               </span>
@@ -265,7 +276,6 @@ export function TrackerComparison(props: {
             })}
 
             {closedGroups.map((group) => {
-              const ch = CHAIN_META[group.chain];
               const exp = explorerName(group.chain);
               const multi = group.wallets.length > 1;
               const closedKey = `closed:${group.key}`;
@@ -276,7 +286,7 @@ export function TrackerComparison(props: {
                 <div key={closedKey} className="ep-pos-row is-sold">
                   <div className="ep-pos-top-line">
                     <div className="ep-pos-id">
-                      <img src={ch.icon} alt={ch.label} width={15} height={15} />
+                      {face(group)}
                       <span className="td-sym">{group.tokenSymbol}</span>
                       {multi ? (
                         <button
@@ -290,7 +300,7 @@ export function TrackerComparison(props: {
                         </button>
                       ) : (
                         <span className="ep-wallet-tag num">
-                          W#{solo.walletIndex + 1} · {solo.walletAddressW.slice(0, 5)}…{solo.walletAddressW.slice(-4)}
+                          Wallet {solo.walletIndex + 1} · {solo.walletAddressW.slice(0, 5)}…{solo.walletAddressW.slice(-4)}
                         </span>
                       )}
                     </div>
@@ -302,7 +312,7 @@ export function TrackerComparison(props: {
                       {group.wallets.map((w) => (
                         <div key={w.id} className="ep-wallet-item num">
                           <span className="ep-wallet-item-l">
-                            <span className="ep-wallet-idx">W#{w.walletIndex + 1}</span>
+                            <span className="ep-wallet-idx">Wallet {w.walletIndex + 1}</span>
                             <span className="ep-wallet-addr">
                               {w.walletAddressW.slice(0, 6)}…{w.walletAddressW.slice(-4)}
                             </span>
@@ -336,8 +346,12 @@ export function TrackerComparison(props: {
           </div>
         )}
 
-        {/* Flat 2-Column Tracker Split */}
-        <div className="ep-tracker-wrap">
+      </div>
+      </div>
+
+        {/* the same trades, from outside */}
+        <div className="ep-tracker-wrap glass">
+          <Pane />
           <div className="ep-tracker-head">
             <span className="ep-section-title">What Trackers See</span>
             <span className="ep-tracker-tools">GMGN · Cielo · Bubblemaps</span>
@@ -351,11 +365,15 @@ export function TrackerComparison(props: {
               </div>
               <div className="ep-contrast-item">
                 <span className="ep-contrast-k">Sender</span>
-                <span className="ep-contrast-v num">Shared Solver</span>
+                <span className="ep-contrast-v num">Shared solver</span>
               </div>
               <div className="ep-contrast-item">
                 <span className="ep-contrast-k">Recipient</span>
-                <span className="ep-contrast-v num">Fresh W</span>
+                <span className="ep-contrast-v num">Fresh wallet</span>
+              </div>
+              <div className="ep-contrast-item">
+                <span className="ep-contrast-k">Token, Amount</span>
+                <span className="ep-contrast-v num">Visible</span>
               </div>
               <div className="ep-contrast-item">
                 <span className="ep-contrast-k">Prior Txs</span>
@@ -380,6 +398,10 @@ export function TrackerComparison(props: {
                 <span className="ep-contrast-k">USDC Balance</span>
                 <span className="ep-contrast-v is-bright num">Private</span>
               </div>
+              <div className="ep-contrast-item">
+                <span className="ep-contrast-k">Your IP</span>
+                <span className="ep-contrast-v is-bright num">Hidden</span>
+              </div>
             </div>
           </div>
 
@@ -397,7 +419,7 @@ export function TrackerComparison(props: {
                     <div className="ep-proof-row-top num">
                       <span className="ep-proof-route">
                         <img src={ch.icon} alt="" width={13} height={13} />
-                        <span className="td-muted">Shared Solver</span>
+                        <span className="td-muted">Shared solver</span>
                         <Unlink size={11} className="ep-ico-muted" aria-hidden="true" />
                         <span className="paper-text">
                           {p.walletAddressW.slice(0, 8)}…{p.walletAddressW.slice(-4)}
@@ -439,7 +461,6 @@ export function TrackerComparison(props: {
             </div>
           )}
         </div>
-      </div>
     </section>
   );
 }

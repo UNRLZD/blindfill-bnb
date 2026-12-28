@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Cpu, Download, KeyRound, ShieldCheck, Wallet } from "lucide-react";
+import { Check, ChevronDown, Copy, Download } from "lucide-react";
 import { toast } from "sonner";
 import {
   deriveFarAccount,
@@ -9,9 +9,11 @@ import {
   type SovereignScanReport,
 } from "@unrlzd/blindfill";
 import { evaluateLiveAttestation, hexToBytes, SOLVER_URL, toAuthSession, type DemoAuthSession } from "../api.js";
+import { useVerifiedAttestation } from "../lib/useVerifiedAttestation.js";
 import { BSC_PUBLIC_RPCS } from "../lib/constants.js";
 import { buildRecoveryKitJson, loadUseDirectRpc, saveUseDirectRpc } from "../lib/storage.js";
-import { DotLinkBreaker, HalftoneDotField } from "./UnrlzdDotArt.js";
+import { Pane } from "../look/Glass.js";
+import { DotLinkBreaker } from "./UnrlzdDotArt.js";
 import "../styles/poc.css";
 
 function shortHex(val: string, head = 14, tail = 10): string {
@@ -24,18 +26,21 @@ export function ZeroCustodyInspector(props: {
   readonly lastSignedPayload: string | null;
   readonly walletIndex: number;
   readonly attestation?: AttestationReport | null;
+  readonly attestationDown?: boolean;
   readonly onRequestLogin?: () => void;
 }) {
   const [scan, setScan] = useState<SovereignScanReport | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [useDirectRpc, setUseDirectRpc] = useState<boolean>(() => loadUseDirectRpc());
-  const [showRaw, setShowRaw] = useState(false);
+  const [showRaw, setShowRaw] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const root = props.session ? hexToBytes(props.session.disposableRootHex) : null;
   const far = root ? deriveFarAccount(root) : null;
   const bnbWallet = root ? deriveFreshWallet(root, "bnb", Math.max(0, props.walletIndex - 1)) : null;
+  const maxIndex = Math.max(3, props.walletIndex + 1);
+  const scanWallets = root ? Array.from({ length: maxIndex }, (_, i) => deriveFreshWallet(root, "bnb", i)) : [];
 
   function copyValue(key: string, val: string, label: string) {
     navigator.clipboard?.writeText(val).then(() => {
@@ -50,6 +55,20 @@ export function ZeroCustodyInspector(props: {
     saveUseDirectRpc(direct);
   }
 
+  function exportRecoveryKit() {
+    if (!props.session || !far) return;
+    const blob = new Blob([buildRecoveryKitJson(toAuthSession(props.session), props.walletIndex)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `unrlzd-blindfill-bnb-recovery-${far.account.accountId.slice(0, 8)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success("Recovery kit downloaded locally");
+  }
+
   async function runSovereignExitScan() {
     if (!root) {
       props.onRequestLogin?.();
@@ -57,14 +76,27 @@ export function ZeroCustodyInspector(props: {
     }
     setScanning(true);
     setScanError(null);
+    // the scan counts a wallet that got no answer as empty: note that, to say so
+    let failed = false;
     try {
-      const rpcUrl = useDirectRpc ? BSC_PUBLIC_RPCS[0] : `${SOLVER_URL}/v1/rpc-proxy/bnb`;
       const report = await scanDerivedWallets(root, {
-        maxIndex: Math.max(3, props.walletIndex + 1),
+        fetchFn: async (url, init) => {
+          try {
+            const res = await fetch(url, init);
+            const parsed = (await res.clone().json()) as { error?: unknown; result?: unknown };
+            if (!res.ok || "error" in parsed || typeof parsed?.result !== "string") failed = true;
+            return res;
+          } catch (err) {
+            failed = true;
+            throw err;
+          }
+        },
+        maxIndex,
         chains: ["bnb"],
-        rpcs: { bnb: rpcUrl },
+        rpcs: { bnb: useDirectRpc ? BSC_PUBLIC_RPCS[0] : `${SOLVER_URL}/v1/rpc-proxy/bnb` },
       });
-      setScan(report);
+      setScan(failed ? null : report);
+      if (failed) setScanError("BNB Chain did not answer every read. Scan again.");
     } catch (err) {
       setScanError((err as Error).message);
     } finally {
@@ -72,534 +104,351 @@ export function ZeroCustodyInspector(props: {
     }
   }
 
-  const bnbHits = scan ? scan.nonZeroWallets.filter((w) => w.chain === "bnb").length : 0;
   const attestation = props.attestation ?? null;
   const attEval = evaluateLiveAttestation(attestation);
+  const verifiedAtt = useVerifiedAttestation(attestation);
+  const isVerifiedTdx = attEval.verified && verifiedAtt.verified;
+  const isPhase1Preview = attestation?.mode === "phase1-non-tee";
+  const hasTdxReport = Boolean(attestation && attestation.mode === "phase2-intel-tdx");
+  const checkFailedReason =
+    verifiedAtt.failureReason ?? (!attEval.check?.ok ? attEval.check?.reason ?? "Binding mismatch" : null);
+
+  const copyBtn = (key: string, val: string, label: string, text = "Copy") => (
+    <button
+      type="button"
+      className={`ep-action-btn ${copiedKey === key ? "is-copied" : ""}`}
+      aria-label={`${text} ${label}`}
+      onClick={() => copyValue(key, val, label)}
+    >
+      {copiedKey === key ? <Check size={12} /> : <Copy size={12} />}
+      <span>{copiedKey === key ? "Copied" : text}</span>
+    </button>
+  );
 
   return (
-    <div className="ep-page">
-      {/* Institutional Hero + Flat Hairline Custody Schematic */}
-      <section className="ep-hero">
-        <HalftoneDotField variant="header" focalX={0.78} focalY={0.44} opacity={0.85} className="ep-hero-halftone" />
+    <div className="zc-stage">
+      {/* who holds what */}
+      <section className="zc-hold glass" aria-label="Non-custodial architecture">
+        <Pane />
+        <h1 className="ep-h1">Non-custodial by design</h1>
+        <p className="ep-lead">
+          Cash stays in your own NEAR Confidential Intents account, and every fill settles into a wallet only your key
+          opens. If UNRLZD goes offline, your key still recovers both.
+        </p>
 
-        <div className="ep-hero-copy">
-          <h1 className="ep-h1">Non-custodial by design</h1>
-          <p className="ep-lead">
-            User capital stays in self-custodial NEAR Confidential Intents accounts, and every BNB Chain fill across Four.meme TokenManager2 and PancakeSwap V2/V3 settles directly into deterministic client-derived BSC wallets. Even under complete UNRLZD infrastructure downtime, traders retain sovereign recovery over public BSC RPCs with zero custodial balance-sheet liability.
+        <div className="zc-art">
+          <DotLinkBreaker variant="hero" className="ep-custody-breaker" />
+        </div>
+
+        <div className="zc-parts">
+          <div>
+            <h2>Client Key</h2>
+            <p>Made and kept in this browser. It signs every payment here.</p>
+          </div>
+          <div>
+            <h2>Derived Wallet</h2>
+            <p>A new receiving address for every fill, with no history.</p>
+          </div>
+          <div>
+            <h2>Direct Ownership</h2>
+            <p>Tokens arrive in BNB Chain wallets you control.</p>
+          </div>
+        </div>
+
+        <div className="zc-foot">
+          <span className="zc-zero num">$0</span>
+          <p>
+            <strong>Resting Custody</strong>
+            The solver fills from its own float and never holds your keys.
           </p>
-
-          <div className="ep-hero-kpis">
-            <div>
-              <div className="ep-kpi-val num">$0</div>
-              <div className="ep-kpi-lbl">User funds held by UNRLZD</div>
-            </div>
-            <div>
-              <div className="ep-kpi-val">Client-Only</div>
-              <div className="ep-kpi-lbl">BIP-44 m/44&apos;/60&apos;/0&apos;/0/k derivation</div>
-            </div>
-            <div>
-              <div className="ep-kpi-val num">BSC 56</div>
-              <div className="ep-kpi-lbl">Four.meme &amp; PancakeSwap V2/V3</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Flat 3-Column Custody Boundary Schematic + Interactive Halftone Link-Breaker */}
-        <div className="ep-custody-schematic" aria-label="Non-custodial architecture schematic">
-          <div className="ep-custody-breaker-stage">
-            <DotLinkBreaker variant="hero" className="ep-custody-breaker" />
-            <div className="ep-custody-breaker-vignette" aria-hidden="true" />
-          </div>
-
-          <div className="ep-custody-cols">
-            <div className="ep-custody-col">
-              <div className="ep-custody-col-head">
-                <span className="ep-custody-col-title">
-                  <KeyRound size={14} className="ep-ico-mono" aria-hidden="true" />
-                  <span>Client Key</span>
-                </span>
-                <span className="ep-state-text num">01</span>
-              </div>
-              <div className="ep-custody-col-copy">
-                Root seed stays strictly on your device and signs private intents.far transfers locally.
-              </div>
-              <div className="ep-custody-marks">
-                <img src="/logos/near-intents.jpg" alt="NEAR Intents" width={16} height={16} className="ep-logo-sq" />
-                <img src="/logos/usdc.svg" alt="USDC" width={16} height={16} />
-              </div>
-            </div>
-
-            <div className="ep-custody-col">
-              <div className="ep-custody-col-head">
-                <span className="ep-custody-col-title">
-                  <Wallet size={14} className="ep-ico-mono" aria-hidden="true" />
-                  <span>Derived W</span>
-                </span>
-                <span className="ep-state-text num">02</span>
-              </div>
-              <div className="ep-custody-col-copy">
-                Deterministic m/44&apos;/60&apos;/0&apos;/0/k recipient address generated per BNB fill with zero prior history.
-              </div>
-              <div className="ep-custody-marks">
-                <span className="ep-state-text num">Public address only</span>
-              </div>
-            </div>
-
-            <div className="ep-custody-col">
-              <div className="ep-custody-col-head">
-                <span className="ep-custody-col-title">
-                  <ShieldCheck size={14} className="ep-ico-mono" aria-hidden="true" />
-                  <span>Direct Ownership</span>
-                </span>
-                <span className="ep-state-text num">03</span>
-              </div>
-              <div className="ep-custody-col-copy">
-                BEP-20 tokens settle directly on BNB Chain (chainId 56) into client-owned addresses with zero operator lock-in.
-              </div>
-              <div className="ep-custody-marks">
-                <img src="/chains/bnb.svg" alt="BNB Chain" width={15} height={15} />
-                <img src="/logos/fourmeme.png" alt="Four.meme" width={15} height={15} className="venue-pill-ico" />
-                <img src="/logos/pancakeswap.png" alt="PancakeSwap" width={15} height={15} className="venue-pill-ico" />
-                <img src="/logos/flap.png" alt="Flap" width={15} height={15} className="venue-pill-ico" />
-                <span className="ep-state-text num">3 Venues</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="ep-custody-foot">
-            <span>BlindFill Solver fills from its own BNB working float and receives only signed intents plus public recipient W.</span>
-            <strong className="num">$0 Resting Custody</strong>
-          </div>
         </div>
       </section>
 
-      {/* Live Hardware Enclave Attestation Band */}
-      <section
-        className="ep-tdx-band"
-        data-testid="tdx-attestation-panel"
-        aria-label="Live Sealed Enclave"
-      >
-        <div className="ep-tdx-head">
-          <span className="ep-pane-title">
-            <Cpu size={15} strokeWidth={1.9} aria-hidden="true" />
-            <span>
-              {attEval.isLiveTdx ? "Live Sealed Enclave" : "Solver Enclave Attestation"}
+      {/* the solver's report */}
+      <section className="zc-tdx glass" data-testid="tdx-attestation-panel" aria-label="Solver Enclave Attestation">
+        <Pane />
+        <div className="zc-head">
+          <h2 className="poc-col-title">{isVerifiedTdx ? "Live Sealed Enclave" : "Solver Enclave Attestation"}</h2>
+          {isVerifiedTdx ? (
+            <span className="ep-state-text is-bright">
+              Intel TDX · Hardware signature &amp; pins verified
             </span>
-          </span>
-          <div className="ep-tdx-head-r">
-            {attEval.isLiveTdx ? (
-              <span className={`ep-state-text ${attEval.check?.ok ? "is-bright" : "is-warn"}`}>
-                {attEval.check?.ok ? "Intel TDX · MRTD, compose & RTMR3 pinned" : "Attestation Check Failed"}
-              </span>
-            ) : attestation?.mode === "phase1-non-tee" ? (
-              <span className="ep-state-text is-neutral">Phase 1 Non-TEE Mode</span>
-            ) : attestation ? (
-              <span className="ep-state-text is-warn">Unverified</span>
-            ) : (
-              <span className="ep-state-text">Loading</span>
-            )}
-            {attEval.isLiveTdx && attEval.verificationUrl && (
-              <a
-                href={attEval.verificationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ep-action-btn ep-tdx-verify-link"
-                data-testid="tdx-trust-center-link"
-              >
-                <span>Verify full DCAP quote on Phala Trust Center ↗</span>
-              </a>
-            )}
-            <a
-              href="https://github.com/UNRLZD/blindfill-bnb/blob/main/THREAT_MODEL.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ep-action-btn"
-              data-testid="tdx-threat-model-link"
-            >
-              <span>Threat Model ↗</span>
-            </a>
-          </div>
+          ) : isPhase1Preview ? (
+            <span className="ep-state-text is-neutral">Phase 1 Non-TEE Mode</span>
+          ) : !attestation ? (
+            <span className="ep-state-text">{props.attestationDown ? "No answer" : "Loading"}</span>
+          ) : verifiedAtt.checking ? (
+            <span className="ep-state-text">Checking...</span>
+          ) : (
+            <span className="ep-state-text is-warn">Attestation Check Failed</span>
+          )}
         </div>
 
-        {attEval.isLiveTdx && attestation ? (
-          <div className="ep-tdx-body">
-            <div className="ep-tdx-grid">
-              <div className="ep-tdx-row">
-                <span className="ep-tdx-k">MRTD</span>
-                <div className="ep-tdx-v">
-                  <span className="ep-tdx-val num" title={attestation.measurementSha384 ?? undefined}>
+        <div className="zc-scroll">
+          {hasTdxReport && attestation ? (
+            <>
+              <dl className="zc-rows">
+                <div>
+                  <dt>MRTD</dt>
+                  <dd className="num" title={attestation.measurementSha384 ?? undefined}>
                     {attestation.measurementSha384 ? shortHex(attestation.measurementSha384, 14, 10) : "Unavailable"}
-                  </span>
-                  {attestation.measurementSha384 && (
-                    <button
-                      type="button"
-                      className={`ep-action-btn ${copiedKey === "tdx-mrtd" ? "is-copied" : ""}`}
-                      onClick={() => copyValue("tdx-mrtd", attestation.measurementSha384!, "MRTD")}
-                    >
-                      {copiedKey === "tdx-mrtd" ? <Check size={10} /> : <Copy size={10} />}
-                      <span>{copiedKey === "tdx-mrtd" ? "Copied" : "Copy"}</span>
-                    </button>
-                  )}
+                  </dd>
+                  {attestation.measurementSha384 && copyBtn("tdx-mrtd", attestation.measurementSha384, "MRTD")}
                 </div>
-              </div>
-
-              <div className="ep-tdx-row">
-                <span className="ep-tdx-k">Compose Hash</span>
-                <div className="ep-tdx-v">
-                  <span className="ep-tdx-val num" title={attestation.composeHash ?? undefined}>
+                <div>
+                  <dt>Compose Hash</dt>
+                  <dd className="num" title={attestation.composeHash ?? undefined}>
                     {attestation.composeHash ? shortHex(attestation.composeHash, 14, 10) : "Unavailable"}
-                  </span>
-                  {attestation.composeHash && (
-                    <button
-                      type="button"
-                      className={`ep-action-btn ${copiedKey === "tdx-compose" ? "is-copied" : ""}`}
-                      onClick={() => copyValue("tdx-compose", attestation.composeHash!, "Compose hash")}
-                    >
-                      {copiedKey === "tdx-compose" ? <Check size={10} /> : <Copy size={10} />}
-                      <span>{copiedKey === "tdx-compose" ? "Copied" : "Copy"}</span>
-                    </button>
-                  )}
+                  </dd>
+                  {attestation.composeHash && copyBtn("tdx-compose", attestation.composeHash, "Compose hash")}
                 </div>
-              </div>
-
-              <div className="ep-tdx-row">
-                <span className="ep-tdx-k">RTMR3</span>
-                <div className="ep-tdx-v">
-                  <span className="ep-tdx-val num" title={attEval.rtmr3Value ?? undefined}>
+                <div>
+                  <dt>RTMR3</dt>
+                  <dd className="num" title={attEval.rtmr3Value ?? undefined}>
                     {attEval.rtmr3Value ? shortHex(attEval.rtmr3Value, 14, 10) : "Unavailable"}
-                  </span>
-                  {attEval.rtmr3Value && (
-                    <button
-                      type="button"
-                      className={`ep-action-btn ${copiedKey === "tdx-rtmr3" ? "is-copied" : ""}`}
-                      onClick={() => copyValue("tdx-rtmr3", attEval.rtmr3Value!, "RTMR3")}
-                    >
-                      {copiedKey === "tdx-rtmr3" ? <Check size={10} /> : <Copy size={10} />}
-                      <span>{copiedKey === "tdx-rtmr3" ? "Copied" : "Copy"}</span>
-                    </button>
-                  )}
+                  </dd>
+                  {attEval.rtmr3Value && copyBtn("tdx-rtmr3", attEval.rtmr3Value, "RTMR3")}
                 </div>
-              </div>
-
-              <div className="ep-tdx-row">
-                <span className="ep-tdx-k">App ID</span>
-                <div className="ep-tdx-v">
-                  <span className="ep-tdx-val ep-tdx-appid num" title={attestation.appId ?? undefined}>
+                <div>
+                  <dt>App ID</dt>
+                  <dd className="num" title={attestation.appId ?? undefined}>
                     {attestation.appId ?? "Unavailable"}
-                  </span>
-                  {attestation.appId && (
-                    <button
-                      type="button"
-                      className={`ep-action-btn ${copiedKey === "tdx-appid" ? "is-copied" : ""}`}
-                      onClick={() => copyValue("tdx-appid", attestation.appId!, "App ID")}
-                    >
-                      {copiedKey === "tdx-appid" ? <Check size={10} /> : <Copy size={10} />}
-                      <span>{copiedKey === "tdx-appid" ? "Copied" : "Copy"}</span>
-                    </button>
-                  )}
+                  </dd>
+                  {attestation.appId && copyBtn("tdx-appid", attestation.appId, "App ID")}
                 </div>
-              </div>
-
-              <div className="ep-tdx-row">
-                <span className="ep-tdx-k">Pinned Enclave Check</span>
-                <div className="ep-tdx-v">
-                  <span className={`ep-tdx-val num ${attEval.check?.ok ? "is-bright" : "is-warn"}`}>
-                    {attEval.check?.ok
-                      ? "Matched · pinned MRTD, compose_hash, RTMR3, and report_data binding (verify Intel DCAP cert chain on Phala Trust Center)"
-                      : `Failed · ${attEval.check?.reason ?? "Binding mismatch"}`}
-                  </span>
+                <div className="is-long">
+                  <dt>Pinned Enclave Check</dt>
+                  <dd className={isVerifiedTdx ? undefined : verifiedAtt.checking ? undefined : "is-warn"}>
+                    {isVerifiedTdx
+                      ? "Matched · Intel-root DCAP signature, debug off, MRTD, compose_hash, RTMR3 & report_data"
+                      : verifiedAtt.checking
+                        ? "Verifying Intel-root DCAP quote signature chain..."
+                        : `Failed · ${checkFailedReason ?? "Binding mismatch"}`}
+                  </dd>
                 </div>
-              </div>
-
-              <div className="ep-tdx-row">
-                <span className="ep-tdx-k">Raw DCAP Quote</span>
-                <div className="ep-tdx-v">
-                  <span className="ep-tdx-val num">
+                <div>
+                  <dt>Raw DCAP Quote</dt>
+                  <dd className="num">
                     {attEval.rawQuoteBytes > 0 ? `${attEval.rawQuoteBytes.toLocaleString("en-US")} bytes` : "Unavailable"}
-                  </span>
-                  {attestation.rawQuoteHex && (
-                    <button
-                      type="button"
-                      className={`ep-action-btn ${copiedKey === "tdx-quote" ? "is-copied" : ""}`}
-                      onClick={() => copyValue("tdx-quote", attestation.rawQuoteHex!, "Raw DCAP quote hex")}
-                    >
-                      {copiedKey === "tdx-quote" ? <Check size={10} /> : <Copy size={10} />}
-                      <span>{copiedKey === "tdx-quote" ? "Copied" : "Copy Quote Hex"}</span>
-                    </button>
-                  )}
+                  </dd>
+                  {attestation.rawQuoteHex &&
+                    copyBtn("tdx-quote", attestation.rawQuoteHex, "Raw DCAP quote hex", "Copy Quote Hex")}
                 </div>
-              </div>
-            </div>
-
-            {attestation.disclosure && (
-              <div className="ep-tdx-foot">{attestation.disclosure}</div>
-            )}
-          </div>
-        ) : (
-          <div className="ep-tdx-fallback">
-            {attestation
-              ? attestation.disclosure?.trim() ||
-                "Solver did not return a pinned Intel TDX attestation report."
-              : "Fetching live hardware attestation report from solver."}
-          </div>
-        )}
-      </section>
-
-      {/* Balanced 2-Column Workspace */}
-      <div className="ep-two-col">
-        <section className="ep-pane">
-          <div className="ep-pane-head">
-            <span className="ep-pane-title">
-              <KeyRound size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span>Client-Side Derivation</span>
-            </span>
-            <span className="ep-state-text is-neutral">Client-side only</span>
-          </div>
-
-          <div className="ep-pane-body">
-            <p className="ep-body-copy">
-              Each BNB order derives a deterministic secp256k1 child address locally from the session root. Private key material never leaves the browser or touches solver infrastructure.
-            </p>
-
-            {props.session && far && bnbWallet ? (
-              <>
-                <div className="ep-key-table">
-                  <div className="ep-key-row">
-                    <div className="ep-key-left">
-                      <img src="/logos/near-intents.jpg" alt="" width={18} height={18} className="ep-logo-sq" />
-                      <div>
-                        <div className="ep-key-name">Private NEAR Account</div>
-                        <div className="ep-key-path num">intents.far · ed25519</div>
-                      </div>
-                    </div>
-                    <div className="ep-key-right">
-                      <span className="ep-key-addr num">
-                        {far.account.accountId.slice(0, 10)}…{far.account.accountId.slice(-6)}
-                      </span>
-                      <button
-                        type="button"
-                        className={`ep-action-btn ${copiedKey === "far" ? "is-copied" : ""}`}
-                        onClick={() => copyValue("far", far.account.accountId, "Private NEAR account")}
-                      >
-                        {copiedKey === "far" ? <Check size={10} /> : <Copy size={10} />}
-                        <span>{copiedKey === "far" ? "Copied" : "Copy"}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="ep-key-row">
-                    <div className="ep-key-left">
-                      <img src="/chains/bnb.svg" alt="" width={18} height={18} />
-                      <div>
-                        <div className="ep-key-name">BNB Chain Wallet #{bnbWallet.index + 1}</div>
-                        <div className="ep-key-path num">{bnbWallet.path}</div>
-                      </div>
-                    </div>
-                    <div className="ep-key-right">
-                      <span className="ep-key-addr num">
-                        {bnbWallet.address.slice(0, 10)}…{bnbWallet.address.slice(-6)}
-                      </span>
-                      <button
-                        type="button"
-                        className={`ep-action-btn ${copiedKey === "bnb-wallet" ? "is-copied" : ""}`}
-                        onClick={() => copyValue("bnb-wallet", bnbWallet.address, "BNB Chain address")}
-                      >
-                        {copiedKey === "bnb-wallet" ? <Check size={10} /> : <Copy size={10} />}
-                        <span>{copiedKey === "bnb-wallet" ? "Copied" : "Copy"}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="ep-drawer-wrap">
-                  <button
-                    type="button"
-                    className="ep-drawer-btn"
-                    data-testid="inspector-export-recovery-btn"
-                    onClick={() => {
-                      if (!props.session) return;
-                      const blob = new Blob(
-                        [buildRecoveryKitJson(toAuthSession(props.session), props.walletIndex)],
-                        { type: "application/json" },
-                      );
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `unrlzd-blindfill-bnb-recovery-${far.account.accountId.slice(0, 8)}.json`;
-                      a.click();
-                      setTimeout(() => URL.revokeObjectURL(url), 1000);
-                      toast.success("Recovery kit downloaded locally");
-                    }}
-                  >
-                    <span>Export Sovereign Recovery Kit (.json)</span>
-                    <span className="muted-xs num">Offline backup</span>
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="ep-drawer-wrap">
-                <button
-                  type="button"
-                  className="ep-drawer-btn"
-                  data-testid="inspector-login-btn"
-                  onClick={props.onRequestLogin}
+              </dl>
+              <div className="zc-tdx-foot">
+                <a
+                  href="https://github.com/UNRLZD/blindfill-bnb/blob/main/THREAT_MODEL.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ep-link-inline"
+                  data-testid="tdx-threat-model-link"
                 >
-                  <span>Sign in with a demo invite code to inspect derived keys</span>
-                  <span className="muted-xs num">Login</span>
-                </button>
-              </div>
-            )}
-
-            <div className="ep-drawer-wrap">
-              <button
-                type="button"
-                className="ep-drawer-btn"
-                onClick={() => setShowRaw((v) => !v)}
-              >
-                <span>Inspect Last Locally Signed Intent Payload</span>
-                <span className="muted-xs num">{showRaw ? "Hide" : "Show"}</span>
-              </button>
-
-              {showRaw && (
-                <div className="ep-drawer-panel">
-                  <div className="ep-drawer-meta num">
-                    <span>verifying_contract: intents.far</span>
-                    <span>{props.lastSignedPayload ? "Verified locally" : "Awaiting trade"}</span>
-                  </div>
-                  <pre className="ep-code-plain num">
-                    {(() => {
-                      if (!props.lastSignedPayload) {
-                        return "Execute a BNB fill in Trade or MVP to inspect the signed JSON intent created on the client.";
-                      }
-                      try {
-                        return JSON.stringify(JSON.parse(props.lastSignedPayload), null, 2);
-                      } catch {
-                        return props.lastSignedPayload;
-                      }
-                    })()}
-                  </pre>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section className="ep-pane">
-          <div className="ep-pane-head">
-            <span className="ep-pane-title">
-              <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span>Sovereign Recovery Scanner</span>
-            </span>
-            <div className="ep-rpc-toggle" role="tablist" aria-label="BSC RPC source">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!useDirectRpc}
-                className={`ep-rpc-btn ${!useDirectRpc ? "active" : ""}`}
-                onClick={() => handleRpcMode(false)}
-              >
-                Proxy RPC
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={useDirectRpc}
-                className={`ep-rpc-btn ${useDirectRpc ? "active" : ""}`}
-                onClick={() => handleRpcMode(true)}
-              >
-                Direct BSC RPC
-              </button>
-            </div>
-          </div>
-
-          <div className="ep-pane-body">
-            <p className="ep-body-copy">
-              Verify independent recovery directly against live BNB Chain (chainId 56) state via same-origin proxy or direct public BSC RPC with zero server permission or operator dependency.
-            </p>
-
-            {/* Single-Chain BNB Recovery Card */}
-            <div className="ep-chain-matrix is-single" aria-label="BNB Chain recovery status">
-              <div className={`ep-chain-cell ${scan !== null ? "is-verified" : ""}`}>
-                <div className="ep-chain-cell-l">
-                  <img src="/chains/bnb.svg" alt="" width={18} height={18} />
-                  <div>
-                    <div className="ep-chain-cell-name">BNB Chain (chainId 56)</div>
-                    <div className="ep-chain-cell-sub num">
-                      {scan !== null
-                        ? `${bnbHits} active balance${bnbHits === 1 ? "" : "s"}`
-                        : useDirectRpc
-                          ? "Direct public BSC RPC ready"
-                          : "Same-origin /api/v1/rpc-proxy/bnb ready"}
-                    </div>
-                  </div>
-                </div>
-                <span className={`ep-state-text ${scan !== null ? "is-bright" : ""}`}>
-                  {scan !== null ? "Verified" : "Ready"}
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="ep-scan-cta"
-              disabled={scanning}
-              onClick={runSovereignExitScan}
-            >
-              <ShieldCheck size={16} strokeWidth={2.1} aria-hidden="true" />
-              <span>
-                {!props.session
-                  ? "Login to Scan Derived BNB Chain Wallets"
-                  : scanning
-                    ? "Scanning BNB Chain wallets..."
-                    : "Scan Derived BNB Chain Wallets"}
-              </span>
-            </button>
-
-            {scanError && <div className="err-banner">{scanError}</div>}
-
-            {scan && (
-              <div className="ep-scan-box">
-                <div className="ep-scan-summary num">
-                  <span>Scanned {scan.allDerivedCount} derived BNB addresses</span>
-                  <strong className="paper-text">{scan.nonZeroWallets.length} active found</strong>
-                </div>
-                {scan.nonZeroWallets.length === 0 ? (
-                  <div className="muted-xs" style={{ marginTop: 8 }}>
-                    All scanned BNB wallets are swept clean with zero stranded BNB balances.
-                  </div>
-                ) : (
-                  <div className="ep-kv-list" style={{ marginTop: 10 }}>
-                    {scan.nonZeroWallets.map((hit) => (
-                      <div key={`${hit.chain}-${hit.index}`} className="ep-kv-row num">
-                        <span className="ep-kv-left">
-                          <img src="/chains/bnb.svg" alt="" width={14} height={14} />
-                          <span>
-                            W#{hit.index + 1} · {hit.address.slice(0, 10)}…
-                          </span>
-                        </span>
-                        <span className="ep-kv-val">
-                          {hit.nativeBalanceRaw} {hit.nativeSymbol}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  Threat Model ↗
+                </a>
+                {attEval.verificationUrl && (
+                  <a
+                    href={attEval.verificationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ep-link-inline"
+                    data-testid="tdx-trust-center-link"
+                  >
+                    Verify full DCAP quote on Phala Trust Center ↗
+                  </a>
                 )}
               </div>
-            )}
+            </>
+          ) : (
+            <p className="zc-note">
+              {attestation
+                ? attestation.disclosure?.trim() || "Solver did not return a pinned Intel TDX attestation report."
+                : props.attestationDown
+                  ? "The solver did not answer. Its report cannot be checked right now."
+                  : "Fetching live hardware attestation report from solver."}
+            </p>
+          )}
+        </div>
+      </section>
 
-            <div className="ep-exit-notes">
-              <div className="ep-exit-note">
-                <Check size={13} className="ep-ico-mono" strokeWidth={2.2} aria-hidden="true" />
-                <span>Standard BIP-44 Ethereum/BSC derivation (m/44&apos;/60&apos;/0&apos;/0/k) recoverable in any BSC wallet.</span>
-              </div>
-              <div className="ep-exit-note">
-                <Check size={13} className="ep-ico-mono" strokeWidth={2.2} aria-hidden="true" />
-                <span>Zero timelocks, server whitelists, or operator co-signatures required to recover funds.</span>
-              </div>
-            </div>
+      {/* the addresses, made here */}
+      <section className="zc-keys glass" aria-label="Client-side derivation">
+        <Pane />
+        <div className="zc-head">
+          <h2 className="poc-col-title">Client-Side Derivation</h2>
+        </div>
+        <div className="zc-scroll">
+          {far && bnbWallet ? (
+            <ul className="zc-list">
+              <li>
+                <img src="/logos/near-intents.jpg" alt="" width={26} height={26} className="ep-logo-round" />
+                <span className="zc-name">
+                  Private NEAR Account
+                  <small className="num">intents.far · ed25519</small>
+                </span>
+                <span className="zc-addr num">
+                  {far.account.accountId.slice(0, 6)}…{far.account.accountId.slice(-4)}
+                </span>
+                {copyBtn("far", far.account.accountId, "Private NEAR account")}
+              </li>
+              <li>
+                <img src="/chains/bnb.svg" alt="" width={26} height={26} />
+                <span className="zc-name">
+                  {`BNB Chain Wallet #${bnbWallet.index + 1}`}
+                  <small className="num">{bnbWallet.path}</small>
+                </span>
+                <span className="zc-addr num">
+                  {bnbWallet.address.slice(0, 6)}…{bnbWallet.address.slice(-4)}
+                </span>
+                {copyBtn("bnb-wallet", bnbWallet.address, "BNB Chain address")}
+              </li>
+            </ul>
+          ) : (
+            <>
+              <ul className="zc-list">
+                <li>
+                  <img src="/logos/near-intents.jpg" alt="" width={26} height={26} className="ep-logo-round" />
+                  <span className="zc-name">
+                    Private NEAR Account
+                    <small className="num">m/44'/397'/2'/0'/0'</small>
+                  </span>
+                </li>
+                <li>
+                  <img src="/chains/bnb.svg" alt="" width={26} height={26} />
+                  <span className="zc-name">
+                    A BNB Chain wallet per trade
+                    <small className="num">m/44'/60'/0'/0/k</small>
+                  </span>
+                </li>
+              </ul>
+              <button
+                type="button"
+                className="zc-drawer-btn"
+                data-testid="inspector-login-btn"
+                onClick={props.onRequestLogin}
+              >
+                <span>Login to see your addresses</span>
+                <ChevronDown size={15} strokeWidth={2} aria-hidden="true" style={{ transform: "rotate(-90deg)" }} />
+              </button>
+            </>
+          )}
+
+          {far && (
+            <button
+              type="button"
+              className="zc-drawer-btn"
+              data-testid="inspector-export-recovery-btn"
+              onClick={exportRecoveryKit}
+            >
+              <span>Export Sovereign Recovery Kit (.json)</span>
+              <Download size={15} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="zc-drawer-btn"
+            aria-expanded={showRaw}
+            onClick={() => setShowRaw((v) => !v)}
+          >
+            <span>Last signed payment</span>
+            <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
+          </button>
+          {showRaw && (
+            <pre className="zc-raw num">
+              {(() => {
+                if (!props.lastSignedPayload) return "Make a trade to see the payment this browser signed.";
+                try {
+                  return JSON.stringify(JSON.parse(props.lastSignedPayload), null, 2);
+                } catch {
+                  return props.lastSignedPayload;
+                }
+              })()}
+            </pre>
+          )}
+        </div>
+      </section>
+
+      {/* finding them again */}
+      <section className="zc-find glass" aria-label="Sovereign recovery scanner">
+        <Pane />
+        <div className="zc-head">
+          <h2 className="poc-col-title">Recovery Scanner</h2>
+          <div className="ep-rpc-toggle" role="tablist" aria-label="BSC RPC source">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!useDirectRpc}
+              className={`ep-rpc-btn ${!useDirectRpc ? "active" : ""}`}
+              onClick={() => handleRpcMode(false)}
+            >
+              Proxy RPC
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={useDirectRpc}
+              className={`ep-rpc-btn ${useDirectRpc ? "active" : ""}`}
+              onClick={() => handleRpcMode(true)}
+            >
+              Direct BSC RPC
+            </button>
           </div>
-        </section>
-      </div>
+        </div>
+        <div className="zc-scroll">
+          <ul className="zc-list" aria-label="BNB Chain recovery status">
+            {scanWallets.map((w) => {
+              const hit = scan?.nonZeroWallets.find((h) => h.index === w.index);
+              return (
+                <li key={w.index}>
+                  <img src="/chains/bnb.svg" alt="" width={26} height={26} />
+                  <span className="zc-name">
+                    Wallet {w.index + 1}
+                    <small className="num">
+                      {w.address.slice(0, 6)}…{w.address.slice(-4)}
+                    </small>
+                  </span>
+                  <span className={`zc-found ${hit ? "is-found" : ""}`} data-busy={scanning}>
+                    {scanning
+                      ? "Scanning"
+                      : scan === null
+                        ? "Not scanned"
+                        : hit
+                          ? `${hit.nativeBalanceRaw} ${hit.nativeSymbol}`
+                          : "Empty"}
+                  </span>
+                </li>
+              );
+            })}
+            {!root &&
+              Array.from({ length: maxIndex }, (_, k) => (
+                <li key={k}>
+                  <img src="/chains/bnb.svg" alt="" width={26} height={26} />
+                  <span className="zc-name">
+                    Wallet {k + 1}
+                    <small className="num">{`m/44'/60'/0'/0/${k}`}</small>
+                  </span>
+                  <span className="zc-found">Not scanned</span>
+                </li>
+              ))}
+          </ul>
+        </div>
+        <div className="zc-scan">
+          <p className={scanError ? "zc-note is-warn" : "zc-note"} role={scanError ? "alert" : undefined}>
+            {scanError ??
+              (scan && !scanning
+                ? `Checked ${scan.allDerivedCount} addresses. ${scan.nonZeroWallets.length} hold a BNB balance.`
+                : useDirectRpc
+                  ? "Reads a public BSC node, which sees your IP and these wallets."
+                  : "Reads through the solver, so public BSC nodes never see your IP.")}
+          </p>
+          <button type="button" className="ep-scan-cta" disabled={scanning} onClick={runSovereignExitScan}>
+            {!props.session
+              ? "Login to Scan Derived BNB Chain Wallets"
+              : scanning
+                ? "Scanning BNB Chain wallets..."
+                : "Scan Derived BNB Chain Wallets"}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

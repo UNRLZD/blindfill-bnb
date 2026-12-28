@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AttestationReport } from "@unrlzd/blindfill";
-import { bytesToHex, evaluateLiveAttestation } from "../src/lib/api";
+import liveReportJson from "./fixtures/live-attestation.json";
+import { evaluateLiveAttestation } from "../src/api";
 import {
   PHALA_TRUST_CENTER_URL,
   PINNED_TDX_APP_ID,
@@ -8,95 +9,233 @@ import {
   PINNED_TDX_MRTD,
   PINNED_TDX_RTMR3,
 } from "../src/lib/constants";
+import { summarizeAttestationFailure } from "../src/lib/useVerifiedAttestation";
+import { inspect } from "../src/proof/report";
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return bytesToHex(new Uint8Array(digest));
+const LIVE_REPORT = liveReportJson as AttestationReport;
+
+function flipHexByte(hex: string, byteOffset: number, xor = 0xff): string {
+  const clean = hex.replace(/^0x/i, "");
+  const bytes = Uint8Array.from(clean.match(/../g) ?? [], (x) => Number.parseInt(x, 16));
+  bytes[byteOffset] = (bytes[byteOffset] ?? 0) ^ xor;
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function buildPinnedReport(overrides: Partial<AttestationReport> = {}): Promise<AttestationReport> {
-  const tlsPubkeySha256 = "c902211857f722c8220df899d3a45937480ee9af1ed909013bd92bf2517a4809";
-  const solverFarId = "2d39fe24bd5939b81ca7d4e290bc5ec842f175698c5aa1be965180e884281a70";
-  const chainAddresses = {
-    near: "87ea8fb0343f98d7ef9bd08bcd4e241c8b15821b46a91788b24c5f3ea12a6b6c",
-    solana: "GLWAiWU726MQPCFGwZjFFGT2qADL39Wj2LJh6sSyBt6u",
-    base: "0x02151d84EF543e4EcEF117a1a17A7Eaa9b424f52",
-    robinhood: "0x9D5c87e2Ea18F5F2C7Cf509FDced53DE5536AD77",
-    bnb: "0x02151d84EF543e4EcEF117a1a17A7Eaa9b424f52",
-  } as const;
-  const canonical = `near:${chainAddresses.near}|solana:${chainAddresses.solana}|base:${chainAddresses.base}|robinhood:${chainAddresses.robinhood}|bnb:${chainAddresses.bnb}`;
-  const digest = await sha256Hex(`${tlsPubkeySha256}${solverFarId}${canonical}`);
-
-  return {
-    mode: "phase2-intel-tdx",
-    teeVerified: true,
-    measurementSha384: PINNED_TDX_MRTD,
-    reportDataHex: `${digest}${"00".repeat(32)}`,
-    tlsPubkeySha256,
-    rawQuoteHex: "ab".repeat(5010),
-    appId: PINNED_TDX_APP_ID,
-    composeHash: PINNED_TDX_COMPOSE_HASH,
-    verificationUrl: PHALA_TRUST_CENTER_URL,
-    rtmrs: {
-      rtmr0: "00".repeat(48),
-      rtmr1: "11".repeat(48),
-      rtmr2: "22".repeat(48),
-      rtmr3: PINNED_TDX_RTMR3,
-    },
-    solverFarId,
-    chainAddresses,
-    disclosure: "Intel TDX Phala dstack enclave",
-    ...overrides,
-  };
+function allChecksOk(ok: Record<"chip" | "closed" | "code" | "keys", boolean>): boolean {
+  return ok.chip && ok.closed && ok.code && ok.keys;
 }
 
-describe("evaluateLiveAttestation", () => {
-  it("accepts live pinned TDX report with rtmrs.rtmr3 or rtmrs['3']", async () => {
-    const res = evaluateLiveAttestation(await buildPinnedReport());
-    expect(res.isLiveTdx).toBe(true);
-    expect(res.verified).toBe(true);
-    expect(res.mrtdMatches).toBe(true);
-    expect(res.composeMatches).toBe(true);
-    expect(res.rtmr3Matches).toBe(true);
-    expect(res.rtmr3Value).toBe(PINNED_TDX_RTMR3);
-    expect(res.rawQuoteBytes).toBe(5010);
-    expect(res.verificationUrl).toBe(PHALA_TRUST_CENTER_URL);
+describe("Real Intel-root TDX attestation verifier (inspect + evaluateLiveAttestation)", () => {
+  it("passes ALL 4 checks on the real live attestation from solver.unrealized.trade", async () => {
+    const evalRes = evaluateLiveAttestation(LIVE_REPORT);
+    expect(evalRes.verified).toBe(true);
+    expect(evalRes.mrtdMatches).toBe(true);
+    expect(evalRes.composeMatches).toBe(true);
+    expect(evalRes.rtmr3Matches).toBe(true);
+    expect(evalRes.verificationUrl).toBe(PHALA_TRUST_CENTER_URL);
 
-    const alt = evaluateLiveAttestation(await buildPinnedReport({ rtmrs: { "3": PINNED_TDX_RTMR3 } }));
-    expect(alt.verified).toBe(true);
-    expect(alt.rtmr3Matches).toBe(true);
+    const report = await inspect(LIVE_REPORT);
+    expect(report.ok).toEqual({
+      chip: true,
+      closed: true,
+      code: true,
+      keys: true,
+    });
+    expect(report.mrtd).toBe(PINNED_TDX_MRTD);
+    expect(report.rtmr3).toBe(PINNED_TDX_RTMR3);
+    expect(report.bound).toBe(report.worked);
   });
 
-  it("rejects tampered MRTD, composeHash, RTMR3, and reportDataHex", async () => {
-    const badMrtd = evaluateLiveAttestation(await buildPinnedReport({ measurementSha384: "ff".repeat(48) }));
+  it("rejects dummy/forged rawQuoteHex even when all self-reported JSON fields match pins", async () => {
+    const forged: AttestationReport = {
+      ...LIVE_REPORT,
+      rawQuoteHex: "aa".repeat(5010),
+    };
+    const report = await inspect(forged);
+    expect(report.ok.chip).toBe(false);
+    expect(report.ok.code).toBe(false);
+    expect(report.ok.keys).toBe(false);
+    expect(allChecksOk(report.ok)).toBe(false);
+  });
+
+  it("rejects tampered quote body, TD signature, QE signature, and PCK certificate bytes", async () => {
+    // Flip a byte in quote header/body (covered by TD ECDSA signature)
+    const badBody = await inspect({ ...LIVE_REPORT, rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 100) });
+    expect(badBody.ok.chip).toBe(false);
+
+    // Flip a byte in TD quote signature [636..700)
+    const badTdSig = await inspect({ ...LIVE_REPORT, rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 640) });
+    expect(badTdSig.ok.chip).toBe(false);
+
+    // Flip a byte in QE report signature [1154..1218)
+    const badQeSig = await inspect({ ...LIVE_REPORT, rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 1160) });
+    expect(badQeSig.ok.chip).toBe(false);
+
+    // Flip a byte in embedded PEM cert chain
+    const badCert = await inspect({ ...LIVE_REPORT, rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 1500, 0x01) });
+    expect(badCert.ok.chip).toBe(false);
+  });
+
+  it("rejects debug bit ON in tdAttributes, debug bit ON in qeReport, and non-zero trailing garbage", async () => {
+    const tdDebug = await inspect({
+      ...LIVE_REPORT,
+      rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 168, 0x01),
+    });
+    expect(tdDebug.ok.closed).toBe(false);
+    expect(tdDebug.ok.chip).toBe(false);
+
+    const qeDebug = await inspect({
+      ...LIVE_REPORT,
+      rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 770 + 48, 0x02),
+    });
+    expect(qeDebug.ok.closed).toBe(false);
+    expect(qeDebug.ok.chip).toBe(false);
+
+    const trailingGarbage = await inspect({
+      ...LIVE_REPORT,
+      rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 5005, 0x42),
+    });
+    expect(trailingGarbage.ok.chip).toBe(false);
+  });
+
+  it("rejects tampered composeHash, appId, measurementSha384, RTMR3, mode, teeVerified, and reportDataHex", async () => {
+    const badCompose = await inspect({ ...LIVE_REPORT, composeHash: "aa".repeat(32) });
+    expect(badCompose.ok.code).toBe(false);
+
+    const badAppId = await inspect({ ...LIVE_REPORT, appId: "00".repeat(20) });
+    expect(badAppId.ok.code).toBe(false);
+
+    const badMrtdMeta = await inspect({ ...LIVE_REPORT, measurementSha384: "ff".repeat(48) });
+    expect(badMrtdMeta.ok.code).toBe(false);
+
+    const badRtmr3Meta = await inspect({
+      ...LIVE_REPORT,
+      rtmrs: { ...LIVE_REPORT.rtmrs, rtmr3: "bb".repeat(48) },
+    });
+    expect(badRtmr3Meta.ok.code).toBe(false);
+
+    for (const [label, offset, metaKey] of [
+      ["rtmr0", 376, "rtmr0"],
+      ["rtmr1", 424, "rtmr1"],
+      ["rtmr2", 472, "rtmr2"],
+    ] as const) {
+      const badMeta = await inspect({
+        ...LIVE_REPORT,
+        rtmrs: { ...LIVE_REPORT.rtmrs, [metaKey]: "cc".repeat(48) },
+      });
+      expect(badMeta.ok.code, `${label} metadata`).toBe(false);
+      const badQuote = await inspect({
+        ...LIVE_REPORT,
+        rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, offset, 0x01),
+      });
+      expect(badQuote.ok.code, `${label} quote byte`).toBe(false);
+    }
+
+    const migratableBit = await inspect({
+      ...LIVE_REPORT,
+      rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 171, 0x20),
+    });
+    expect(migratableBit.ok.closed).toBe(false);
+
+    const badTlsBoundary = await inspect({
+      ...LIVE_REPORT,
+      tlsPubkeySha256: `${LIVE_REPORT.tlsPubkeySha256}${(LIVE_REPORT.solverFarId ?? "").slice(0, 2)}`,
+      solverFarId: (LIVE_REPORT.solverFarId ?? "").slice(2),
+    });
+    expect(badTlsBoundary.ok.keys).toBe(false);
+
+    const badMode = await inspect({ ...LIVE_REPORT, mode: "phase1-non-tee" });
+    expect(badMode.ok.code).toBe(false);
+
+    const badTeeFlag = await inspect({ ...LIVE_REPORT, teeVerified: false });
+    expect(badTeeFlag.ok.code).toBe(false);
+
+    const badReportDataMeta = await inspect({ ...LIVE_REPORT, reportDataHex: "00".repeat(64) });
+    expect(badReportDataMeta.ok.keys).toBe(false);
+
+    const badSolverFar = await inspect({ ...LIVE_REPORT, solverFarId: "00".repeat(32) });
+    expect(badSolverFar.ok.keys).toBe(false);
+
+    const badQuoteReportDataTail = await inspect({
+      ...LIVE_REPORT,
+      rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 605, 0x01),
+    });
+    expect(badQuoteReportDataTail.ok.keys).toBe(false);
+    expect(badQuoteReportDataTail.ok.chip).toBe(false);
+  });
+
+  it("rejects expired or not-yet-valid PCK certificates", async () => {
+    const farFuture = Date.UTC(2040, 0, 1);
+    const expired = await (inspect as (a: AttestationReport, nowMs?: number) => Promise<Awaited<ReturnType<typeof inspect>>>)(
+      LIVE_REPORT,
+      farFuture,
+    );
+    expect(expired.ok.chip).toBe(false);
+
+    const beforeIssued = Date.UTC(2020, 0, 1);
+    const notYetValid = await (inspect as (a: AttestationReport, nowMs?: number) => Promise<Awaited<ReturnType<typeof inspect>>>)(
+      LIVE_REPORT,
+      beforeIssued,
+    );
+    expect(notYetValid.ok.chip).toBe(false);
+  });
+
+  it("rejects malformed/non-hex/truncated quotes without throwing", async () => {
+    const nonHex = await inspect({ ...LIVE_REPORT, rawQuoteHex: "zz".repeat(5010) });
+    expect(allChecksOk(nonHex.ok)).toBe(false);
+    expect(nonHex.ok.chip).toBe(false);
+
+    const oddLen = await inspect({ ...LIVE_REPORT, rawQuoteHex: "abc" });
+    expect(allChecksOk(oddLen.ok)).toBe(false);
+
+    const truncated = await inspect({ ...LIVE_REPORT, rawQuoteHex: LIVE_REPORT.rawQuoteHex!.slice(0, 400) });
+    expect(allChecksOk(truncated.ok)).toBe(false);
+    expect(truncated.ok.closed).toBe(false);
+  });
+
+  it("validates evaluateLiveAttestation pins and blocks non-Phala verificationUrl origins", () => {
+    const badMrtd = evaluateLiveAttestation({ ...LIVE_REPORT, measurementSha384: "ff".repeat(48) });
     expect(badMrtd.verified).toBe(false);
     expect(badMrtd.mrtdMatches).toBe(false);
 
-    const badCompose = evaluateLiveAttestation(await buildPinnedReport({ composeHash: "aa".repeat(32) }));
+    const badCompose = evaluateLiveAttestation({ ...LIVE_REPORT, composeHash: "aa".repeat(32) });
     expect(badCompose.verified).toBe(false);
     expect(badCompose.composeMatches).toBe(false);
 
-    const badRtmr3 = evaluateLiveAttestation(await buildPinnedReport({ rtmrs: { rtmr3: "bb".repeat(48) } }));
+    const badRtmr3 = evaluateLiveAttestation({ ...LIVE_REPORT, rtmrs: { rtmr3: "bb".repeat(48) } });
     expect(badRtmr3.verified).toBe(false);
     expect(badRtmr3.rtmr3Matches).toBe(false);
 
-    const missingRtmr3 = evaluateLiveAttestation(await buildPinnedReport({ rtmrs: null }));
+    const missingRtmr3 = evaluateLiveAttestation({ ...LIVE_REPORT, rtmrs: null });
     expect(missingRtmr3.verified).toBe(false);
-    expect(missingRtmr3.rtmr3Matches).toBe(false);
 
-    const badData = evaluateLiveAttestation(await buildPinnedReport({ reportDataHex: "00".repeat(64) }));
-    expect(badData.verified).toBe(false);
-  });
+    const altRtmr3 = evaluateLiveAttestation({ ...LIVE_REPORT, rtmrs: { "3": PINNED_TDX_RTMR3 } });
+    expect(altRtmr3.verified).toBe(true);
+    expect(altRtmr3.rtmr3Matches).toBe(true);
 
-  it("rejects non-Phala verificationUrl origins and non-https schemes", async () => {
-    const badUrls = [
+    expect(PINNED_TDX_APP_ID).toBe("61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
+    expect(PINNED_TDX_COMPOSE_HASH).toBe("9fb65415dc37549420747b4e7b3a58c381f5323f4e75262913e05849a8edca8a");
+
+    for (const url of [
       "https://trust.phala.com.evil.example/app/123",
       "http://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d",
       "javascript:alert(1)",
-    ];
-    for (const url of badUrls) {
-      const res = evaluateLiveAttestation(await buildPinnedReport({ verificationUrl: url }));
-      expect(res.verificationUrl, url).toBeNull();
+    ]) {
+      expect(evaluateLiveAttestation({ ...LIVE_REPORT, verificationUrl: url }).verificationUrl, url).toBeNull();
     }
+  });
+
+  it("summarizes failure reasons accurately for every badge surface", async () => {
+    expect(summarizeAttestationFailure(null, false)).toBe("Missing raw DCAP quote");
+    expect(summarizeAttestationFailure(null, true)).toBe("Quote unreadable");
+
+    const badSig = await inspect({ ...LIVE_REPORT, rawQuoteHex: flipHexByte(LIVE_REPORT.rawQuoteHex!, 640) });
+    expect(summarizeAttestationFailure(badSig, true)).toBe("Hardware signature invalid");
+
+    const badCompose = await inspect({ ...LIVE_REPORT, composeHash: "aa".repeat(32) });
+    expect(summarizeAttestationFailure(badCompose, true)).toBe("Running code or release pin mismatch");
+
+    const badKeys = await inspect({ ...LIVE_REPORT, solverFarId: "00".repeat(32) });
+    expect(summarizeAttestationFailure(badKeys, true)).toBe("Bound key hash mismatch");
   });
 });

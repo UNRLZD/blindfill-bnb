@@ -15,8 +15,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@unrlzd/blindfill':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.2.2
+        version: 0.2.2
       klinecharts:
         specifier: 10.0.3
         version: 10.0.3
@@ -504,8 +504,8 @@ packages:
   '@types/react@19.3.4':
     resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
 
-  '@unrlzd/blindfill@0.2.0':
-    resolution: {integrity: sha512-rogaFmtw7bsIffiwfxiUrI3YAsiYNOk2nZTxDqhsgLfyvtxdWEe20W096wrr6D3Qu8frpdpSaL1ZH853Up8PTw==}
+  '@unrlzd/blindfill@0.2.2':
+    resolution: {integrity: sha512-/y55HCr9Jx2+YZeIV3xG2Xn2MJx4Skr/O8yD41AHCB1ZTONJjOTr4967PM9Lw9xciP3Fvdr0rzegUrN3g04zzg==}
     engines: {node: '>=22.12.0'}
     hasBin: true
 
@@ -1219,7 +1219,7 @@ snapshots:
     dependencies:
       csstype: 3.2.4
 
-  '@unrlzd/blindfill@0.2.0':
+  '@unrlzd/blindfill@0.2.2':
     dependencies:
       '@noble/curves': 2.5.1
       '@noble/hashes': 2.5.1

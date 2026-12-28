@@ -1,3 +1,5 @@
+import { BackdropButton } from "../look/Glass.js";
+
 export interface UnrlzdFooterLink {
   readonly id: "docs" | "twitter" | "github" | "threat-model" | "whats-new" | "contact";
   readonly label: string;
@@ -45,6 +47,7 @@ export function FooterLinks(props: {
           {link.label}
         </a>
       ))}
+      <BackdropButton />
     </nav>
   );
 }

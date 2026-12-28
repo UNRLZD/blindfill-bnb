@@ -34,9 +34,9 @@ export const PINNED_TDX_APP_ID = "61efc8efa1af05aded750b9ad0f7ca27e4601a3d";
 export const PINNED_TDX_MRTD =
   "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70";
 export const PINNED_TDX_COMPOSE_HASH =
-  "14e83c551edf38310adca4f454a3ff3bf304429ddfe5f2b86f165a765a9d32af";
+  "9fb65415dc37549420747b4e7b3a58c381f5323f4e75262913e05849a8edca8a";
 export const PINNED_TDX_RTMR3 =
-  "87cac5f6cf4b846082c9b6f510d0b1ba6ea34c33e3e4855b5db7a4ca9ffcfe12bdffa277f5ace3f1f386e09864c2c28a";
+  "90dd76618ae36fead213fb8aa6547ce36bbb615642cb0db36c19ce944839c1af5fcb8c10ad73f0736ad8c6cd5aa71e45";
 export const PHALA_TRUST_CENTER_URL = `https://trust.phala.com/app/${PINNED_TDX_APP_ID}`;
 
 export const BSC_PUBLIC_RPCS = [

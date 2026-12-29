@@ -35,7 +35,6 @@ import {
 } from "../lib/positionGroups.js";
 import { Pane } from "../look/Glass.js";
 import { nowOf } from "../look/TradeToast.js";
-import { useNymState } from "../lib/nymTransport.js";
 import { MainnetBuy } from "../proof/MainnetBuy.js";
 import { DotPrivacyShield } from "./dotArt/ConfidentialDotArt.js";
 import {
@@ -103,7 +102,7 @@ function PressureRow(props: {
 }
 
 /** logos drawn to their own edge; the others are marks and get room around them */
-const FILLED_LOGO = /\/(?:usdc|jupiter|aerodrome|letsbonk)\./;
+const FILLED_LOGO = /\/(?:usdc|near-intents|jupiter|aerodrome|letsbonk)\./;
 
 /** The way a trade goes, always on the form: its four stops by name, and under them one line that says what is happening now, how it ended, or the stop it failed at and why. */
 export function VisualFillStepper(props: {
@@ -123,7 +122,6 @@ export function VisualFillStepper(props: {
   readonly children?: ReactNode;
   readonly onInspectInPoc: () => void;
 }) {
-  const nym = useNymState();
   const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => {
     if (props.running) setDetailsOpen(false);
@@ -135,12 +133,7 @@ export function VisualFillStepper(props: {
   const isFailed = !idle && !props.running && Boolean(props.error);
   // up to the signature each step is this page's own; past it the solver pays, buys and delivers and answers once
   const [, leg, step] = /^(?:leg(\d+)-)?(.*)$/.exec(props.steps[props.steps.length - 1]?.step ?? "")!;
-  const [now, , inSolver] = nowOf({
-    kind: props.selling ? "sell" : "buy",
-    step,
-    dex: props.dexLabel,
-    nym: nym.status !== "off" ? { exitIp: nym.exitIp } : undefined,
-  });
+  const [now, , inSolver] = nowOf({ kind: props.selling ? "sell" : "buy", step, dex: props.dexLabel });
   const activeHop = step === "" ? 0 : 1;
 
   const failedStage: ErrorStage | undefined = useMemo(() => {
@@ -150,7 +143,7 @@ export function VisualFillStepper(props: {
   }, [props.errorStage, props.error]);
 
   const path = [
-    { id: "vault", label: "Private cash", logo: "/logos/usdc.svg" },
+    { id: "vault", label: "Private cash", logo: "/logos/near-intents.jpg" },
     { id: "solver", label: "Solver", logo: null },
     { id: "dex", label: props.dexLabel, logo: props.dexLogo },
     { id: "wallet", label: props.selling ? "Wallet" : props.split ? "New wallets" : "New wallet", logo: null },

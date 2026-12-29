@@ -1479,6 +1479,7 @@ export async function prewarmNextBnbWalletIndex(rootHex: string, startIndex: num
 
 const ORACLE_CACHE_TTL_MS = 20_000;
 const independentBnbSpotCache = new Map<string, { priceUsd: number; fetchedAtMs: number }>();
+const independentBnbSpotInflight = new Map<string, Promise<number | null>>();
 
 async function getIndependentBnbSpotUsd(address: string, fallbackPriceUsd: number): Promise<number | null> {
   const key = address.toLowerCase();
@@ -1486,21 +1487,29 @@ async function getIndependentBnbSpotUsd(address: string, fallbackPriceUsd: numbe
   if (cached && Date.now() - cached.fetchedAtMs < ORACLE_CACHE_TTL_MS) {
     return cached.priceUsd;
   }
-  try {
-    // Routes through privacyFetch -> Nym Mixnet when active (zero clearnet token leak)
-    const spots = await fetchOffCatalogSpotPrices(
-      [{ chain: "bnb", address }],
-      AbortSignal.timeout(isNymActive() ? 20_000 : 2_500),
-    );
-    const independent = spots[`bnb:${key}`];
-    if (typeof independent === "number" && Number.isFinite(independent) && independent > 0) {
-      independentBnbSpotCache.set(key, { priceUsd: independent, fetchedAtMs: Date.now() });
-      return independent;
+  const existing = independentBnbSpotInflight.get(key);
+  if (existing) return existing;
+  const run = (async () => {
+    try {
+      // Routes through privacyFetch -> Nym Mixnet when active (zero clearnet token leak)
+      const spots = await fetchOffCatalogSpotPrices(
+        [{ chain: "bnb", address }],
+        AbortSignal.timeout(isNymActive() ? 20_000 : 2_500),
+      );
+      const independent = spots[`bnb:${key}`];
+      if (typeof independent === "number" && Number.isFinite(independent) && independent > 0) {
+        independentBnbSpotCache.set(key, { priceUsd: independent, fetchedAtMs: Date.now() });
+        return independent;
+      }
+    } catch {
+      // Fall back to catalog spot when DexScreener is unreachable or token is pre-graduation Four.meme
+    } finally {
+      independentBnbSpotInflight.delete(key);
     }
-  } catch {
-    // Fall back to catalog spot when DexScreener is unreachable or token is pre-graduation Four.meme
-  }
-  return Number.isFinite(fallbackPriceUsd) && fallbackPriceUsd > 0 ? fallbackPriceUsd : null;
+    return Number.isFinite(fallbackPriceUsd) && fallbackPriceUsd > 0 ? fallbackPriceUsd : null;
+  })();
+  independentBnbSpotInflight.set(key, run);
+  return run;
 }
 
 function createBlindFillClient(
@@ -1601,6 +1610,8 @@ export async function executePrivateBuy(params: {
   const steps: TraceStep[] = [];
   const t0 = performance.now();
   const tQ = performance.now();
+  // Pre-warm independent BSC spot check concurrently with /v1/quote so Nym buys save an extra ~8-10s round-trip.
+  const spotWarmPromise = getIndependentBnbSpotUsd(token.address, token.priceUsd).catch(() => null);
   const [quote] = await Promise.all([
     client.quote({
       chain: "bnb",
@@ -1614,6 +1625,7 @@ export async function executePrivateBuy(params: {
       builderFeeBps: 0,
     }),
     walletProbePromise,
+    spotWarmPromise,
   ]);
   steps.push({
     step: "derive-w",

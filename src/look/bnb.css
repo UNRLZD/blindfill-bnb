@@ -734,7 +734,8 @@
 }
 
 .nym-pop-btn {
-  flex: 1;
+  flex: none;
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -749,6 +750,11 @@
   letter-spacing: -0.015em;
   cursor: pointer;
   transition: background-color 150ms ease, transform 160ms var(--ease-out);
+}
+
+.nym-pop-actions .nym-pop-btn {
+  flex: 1;
+  width: auto;
 }
 
 .nym-pop-btn:hover:not(:disabled) {
@@ -831,26 +837,22 @@
   gap: 8px;
 }
 
-/* Trade toast Nym IP-privacy disclosure & receipt badge */
+/* Trade toast Nym IP-privacy footer note */
 .tt-nym-note {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  margin: 8px 4px 2px;
+  margin: 10px 4px 2px;
   font-size: 12px;
   line-height: 16px;
   color: #a2a2a6;
+  text-align: center;
 }
-.tt-nym-note img,
-.tt-nym-val img {
+.tt-nym-note img {
   display: block;
   flex: none;
   border-radius: 3px;
-}
-.tt-nym-val {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 @media (max-width: 768px) {

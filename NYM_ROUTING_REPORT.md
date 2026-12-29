@@ -3,7 +3,7 @@
 **HackQuest BNB Chain Privacy Hackathon — Nym Track ($10,000: "Network Privacy for Wallets, Apps and Agents")**  
 **Date:** 2026-12-29  
 **Live App:** https://bnb.unrealized.trade  
-**CLI Package:** `@unrlzd/blindfill@0.2.5` (with optional peer `@nymproject/mix-fetch@3.1.2`)  
+**CLI Package:** `@unrlzd/blindfill@latest` (`>=0.2.5`, with optional peer `@nymproject/mix-fetch@3.1.2`)  
 **Frozen Enclave:** Phala Cloud Intel TDX App ID `61efc8efa1af05aded750b9ad0f7ca27e4601a3d` ([Phala Trust Center](https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d), pin manifest [`UNRLZD/blindfill/deploy/phala/enclave-pin.json`](https://github.com/UNRLZD/blindfill/blob/main/deploy/phala/enclave-pin.json)) — **zero enclave changes or redeploys**.
 
 ---
@@ -36,7 +36,7 @@ Measured on 2026-12-29 against live Nym mainnet (auto-discovered `621–622` liv
 | Sensitive clearnet leaks after Nym Ready | — | `0` | `clearnetSensitiveAfterNymReady: []` |
 | Viewport overflow (Desktop `1440×900` / Mobile `390×844`) | `0 px` | `0 px` / `0 px` | Verified with Retina screenshots |
 
-### B. CLI (`@unrlzd/blindfill@0.2.5 --chain=bnb --nym`) & BSC Wallet Scan
+### B. CLI (`@unrlzd/blindfill --chain=bnb --nym`) & BSC Wallet Scan
 
 | Metric | Clearnet Baseline | Live Nym 3-Hop Mixnet | Result |
 | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ Measured on 2026-12-29 against live Nym mainnet (auto-discovered `621–622` liv
 | Trading quotes, buys, sells (`/v1/quote`, `/v1/fill`, `/v1/sell-prepare`, `/v1/sell-submit`) | `mixFetch` -> `https://solver.unrealized.trade/...` | **Blocked** |
 | Fill settlement watch (non-streaming) | `mixFetch` polling `GET /v1/fills/:quoteId` every `3.5 s` (SSE aborted if toggled) | **Blocked** (zero clearnet SSE) |
 | Private cash balance & payment intents (`/v1/rail/*`, `free.rpc.fastnear.com`) | `mixFetch` -> Solver / FastNEAR | **Blocked** |
-| Off-catalog held token spot prices (`/api/bsc-spot`) | `mixFetch` -> `https://bnb.unrealized.trade/api/bsc-spot` | **Blocked** |
+| Off-catalog held token spot prices (`/api/bsc-spot`) & pasted `0x` BEP-20 lookups (`/api/bsc-token-lookup`) | `mixFetch` -> `https://bnb.unrealized.trade/api/bsc-spot` / `.../api/bsc-token-lookup` | **Blocked** |
 | BSC wallet recovery scan (`Zero-Custody -> Nym Mixnet`) | `mixFetch` -> `https://bsc-rpc.publicnode.com` | **Blocked** |
 | Public market catalog, chart candles, tickers, token insights, UI assets | Fast clearnet edge (`bnb.unrealized.trade/api/...`) | Intentional for 60 FPS public charting |
 
@@ -66,21 +66,21 @@ Measured on 2026-12-29 against live Nym mainnet (auto-discovered `621–622` liv
 
 ## 4. Automated Fail-Closed & Negative-Control Tests
 
-- **`blindfill-bnb` (`tests/nym-transport.test.ts` + full Vitest suite: `98/98` passing across `12` files):**
+- **`blindfill-bnb` (`tests/nym-transport.test.ts` + full Vitest suite: `101/101` passing across `12` files):**
   - Blocks `http://`, `file://`, `data:`, `javascript:` protocols with `MixGuardBypassBlockedError`.
   - Blocks literal IPv4, numeric/hex IPv4 (`2130706433`, `0x7f000001`), literal IPv6 (`[::1]`), and embedded `user:pass@` userinfo URLs.
   - Blocks unallowlisted hostnames (`evil.example`, `api.dexscreener.com`, lookalike subdomains).
   - Verifies `/api/v1/*` allowlist rewrites directly to `https://solver.unrealized.trade/...`, rejects path traversal (`/api/v1/../admin/secret`), and forces `redirect: "error"`.
   - Verifies `status === "connecting"` and `status === "error"` throw `MixGuardBypassBlockedError` and invoke `globalThis.fetch` **0 times**.
   - Verifies `waitForSellCreditSettled` polls `GET /v1/fills/:quoteId` over `mixFetch` (never SSE `/events`) when Nym is active.
-  - Verifies `fetchOffCatalogSpotPrices` routes through `mixFetch` (0 clearnet calls).
+  - Verifies `fetchOffCatalogSpotPrices` (`/api/bsc-spot`) and custom `0x` `lookupBep20Token` (`/api/bsc-token-lookup` + `/v1/rpc-proxy/bnb`) route strictly through `mixFetch` (0 clearnet calls).
   - Verifies trade lock refuses connect/disconnect while a trade or settlement watch is active.
   - Verifies `Request` GET does not read a body and `init.headers` replaces `Request.headers` cleanly.
   - Verifies `Visibility` removes `"ip"` from `Solver`'s visible fields when Nym is active.
-- **`@unrlzd/blindfill@0.2.5` CLI (`scripts/try-invite.test.mjs`: `26/26` passing):**
+- **`@unrlzd/blindfill` CLI (`scripts/try-invite.test.mjs`: `26/26` passing):**
   - Parses `--nym` / `--nym-ipr`, rejects `--nym-ipr` without `--nym`, rejects `--via-proxy` combined with `--nym`, rejects `http://` solver under `--nym`.
-  - Enforces fail-closed `CliMixGuard` (`0` clearnet `fetch` calls when tunnel is not ready).
-  - Fails closed with the exact `npx -y -p @nymproject/mix-fetch@3.1.2 -p @unrlzd/blindfill@0.2.5 blindfill ...` command when the optional peer package is missing.
+  - Enforces fail-closed `CliMixGuard` (`0` clearnet `fetch` calls when tunnel is not ready) and routes `@nymproject/mix-tunnel` diagnostics to `stderr` so `--nym --json` emits pure parseable JSON on `stdout`.
+  - Fails closed with the exact `npx -y -p @nymproject/mix-fetch@3.1.2 -p @unrlzd/blindfill@latest blindfill ...` command when the optional peer package is missing.
   - Core SDK size check unchanged: `raw=34.7 KB, gzip=12.5 KB` (limit `100.0 KB`).
 
 ---

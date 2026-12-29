@@ -8,6 +8,13 @@ import { fetchExternalJsonWithBackoff, fetchGeckoJson, type GeckoEnv } from "./_
 
 const DEXSCREENER_BSC_TOKENS_URL = "https://api.dexscreener.com/tokens/v1/bsc";
 const FOURMEME_TOKEN_URL = "https://four.meme/meme-api/v1/private/token/get/v2?address=";
+const FOURMEME_HELPER_3 = "0xF251F83e40a78868FcfA3FA4599Dad6494E46034";
+const SELECTOR_GET_TOKEN_INFO = "0x1f69565f";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const BSC_PUBLIC_RPCS = [
+  "https://bsc-rpc.publicnode.com",
+  "https://bsc-dataseed.binance.org",
+] as const;
 
 const EXCLUDED_SYMBOLS = new Set(["WBNB", "BNB", "USDT", "USDC", "BUSD", "USD1", "FDUSD", "WETH", "ETH", "BTCB"]);
 const EVM_ADDR_RE = /^0x[0-9a-f]{40}$/i;
@@ -131,11 +138,12 @@ function parseGeckoPools(j: GeckoPoolResponse | null): EnrichedBnbToken[] {
 
     const priceUsd = num(pool.attributes?.base_token_price_usd);
     const liquidityUsd = num(pool.attributes?.reserve_in_usd);
-    if (priceUsd <= 0 || liquidityUsd < 2_000) continue;
-
     const dexId = (pool.relationships?.dex?.data?.id ?? "").toLowerCase();
+    const isFourMemeDex = dexId.includes("four");
+    if (priceUsd <= 0 || liquidityUsd < (isFourMemeDex ? 1_000 : 2_000)) continue;
+
     let venue = "PancakeSwap";
-    if (dexId.includes("four")) venue = "Four.meme";
+    if (isFourMemeDex) venue = "Four.meme";
     else if (VERIFIED_FLAP_ADDR_SET.has(tok.address)) venue = "Flap";
 
     seen.add(tok.address);
@@ -380,7 +388,7 @@ async function enrichTokensMetadata(
         !iconByAddr.has(t.address) &&
         (t.venue === "Four.meme" || t.address.endsWith("4444") || t.address.endsWith("ffff")),
     )
-    .slice(0, 16);
+    .slice(0, 24);
 
   if (stillMissingFm.length > 0) {
     const fmResults = await Promise.all(
@@ -407,6 +415,79 @@ async function enrichTokensMetadata(
   });
 }
 
+async function fetchFourMemeCurveStates(
+  tokens: readonly EnrichedBnbToken[],
+): Promise<Map<string, { readonly isActiveCurve: boolean; readonly bondingProgressPct: number }>> {
+  const candidates = tokens
+    .filter(
+      (t) =>
+        t.bondingProgressPct === undefined &&
+        (t.venue === "Four.meme" || t.address.endsWith("4444") || t.address.endsWith("ffff")),
+    )
+    .slice(0, 24);
+  const out = new Map<string, { readonly isActiveCurve: boolean; readonly bondingProgressPct: number }>();
+  if (candidates.length === 0) return out;
+
+  const batch = candidates.map((t, idx) => ({
+    jsonrpc: "2.0",
+    id: idx + 1,
+    method: "eth_call",
+    params: [
+      {
+        to: FOURMEME_HELPER_3,
+        data: `${SELECTOR_GET_TOKEN_INFO}${t.address.slice(2).toLowerCase().padStart(64, "0")}`,
+      },
+      "latest",
+    ],
+  }));
+
+  for (const rpcUrl of BSC_PUBLIC_RPCS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3_500);
+    try {
+      const r = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(batch),
+        signal: controller.signal,
+      });
+      if (!r.ok) continue;
+      const rows = (await r.json()) as unknown;
+      if (!Array.isArray(rows)) continue;
+      for (const item of rows) {
+        const id = typeof item?.id === "number" ? item.id : 0;
+        const tok = candidates[id - 1];
+        const raw = typeof item?.result === "string" ? item.result : "";
+        if (!tok || !raw.startsWith("0x")) continue;
+        const clean = raw.slice(2);
+        if (clean.length < 12 * 64) continue;
+        const word = (idx: number): bigint => BigInt(`0x${clean.slice(idx * 64, (idx + 1) * 64)}`);
+        const version = word(0);
+        const managerHex = `0x${clean.slice(1 * 64 + 24, 2 * 64)}`.toLowerCase();
+        if (version !== 2n || managerHex === ZERO_ADDRESS) continue;
+        const funds = word(9);
+        const maxFunds = word(10);
+        const liquidityAdded = word(11) !== 0n;
+        const bondingProgressPct = liquidityAdded
+          ? 100
+          : maxFunds > 0n
+            ? Math.min(99.9, Number((funds * 10_000n) / maxFunds) / 100)
+            : 0;
+        out.set(tok.address, {
+          isActiveCurve: !liquidityAdded,
+          bondingProgressPct,
+        });
+      }
+      return out;
+    } catch {
+      // Try next public BSC RPC
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return out;
+}
+
 export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedBnbToken[]> {
   const [seedBatch, trend1, trend2, vol1, vol2, vol3, vol4, vol5, fm1] = await Promise.all([
     fetchSeedBatch(env),
@@ -423,6 +504,7 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
   const byAddr = new Map<string, EnrichedBnbToken>();
   const seenDiscoveredSym = new Set<string>();
 
+  const fmPools = parseGeckoPools(fm1);
   const geckoExtra = [
     ...parseGeckoPools(trend1),
     ...parseGeckoPools(trend2),
@@ -431,11 +513,10 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     ...parseGeckoPools(vol3),
     ...parseGeckoPools(vol4),
     ...parseGeckoPools(vol5),
-    ...parseGeckoPools(fm1),
   ];
 
-  // Collect candidate extras (preferring verified Four.meme + Flap + PCS seeds first)
-  for (const extra of [...seedBatch.fourmeme, ...seedBatch.flap, ...seedBatch.pcs, ...geckoExtra]) {
+  // Collect candidate extras (preferring live Four.meme curves + Flap + PCS seeds BEFORE broad pools so curves never truncate)
+  for (const extra of [...seedBatch.fourmeme, ...fmPools, ...seedBatch.flap, ...seedBatch.pcs, ...geckoExtra]) {
     if (byAddr.has(extra.address)) {
       const cur = byAddr.get(extra.address)!;
       const nextIcon = cur.icon ?? extra.icon;
@@ -462,11 +543,30 @@ export async function buildEnrichedBnbCatalog(env?: GeckoEnv): Promise<EnrichedB
     if (byAddr.size >= 140) break;
   }
 
-  const enrichedAll = await enrichTokensMetadata(Array.from(byAddr.values()), env);
+  const candidateList = Array.from(byAddr.values());
+  const [enrichedAll, curveStates] = await Promise.all([
+    enrichTokensMetadata(candidateList, env),
+    fetchFourMemeCurveStates(candidateList),
+  ]);
 
   const clean = enrichedAll
-    .map((t) => (t.icon ? t : { ...t, icon: VERIFIED_FOURMEME_ICON_FALLBACKS[t.address] }))
-    .filter((t) => Boolean(t.icon))
+    .map((t) => {
+      const withIcon = t.icon ? t : { ...t, icon: VERIFIED_FOURMEME_ICON_FALLBACKS[t.address] };
+      const curve = curveStates.get(t.address);
+      if (!curve) return withIcon;
+      return {
+        ...withIcon,
+        ...(curve.isActiveCurve ? { venue: "Four.meme", verifiedPool: true } : {}),
+        bondingProgressPct: curve.bondingProgressPct,
+      };
+    })
+    .filter((t) => {
+      const isActiveFourMemeCurve =
+        t.venue === "Four.meme" &&
+        typeof t.bondingProgressPct === "number" &&
+        t.bondingProgressPct < 100;
+      return Boolean(t.icon) || isActiveFourMemeCurve;
+    })
     .slice(0, MAX_CATALOG_TOKENS);
 
   const hasFlap = clean.some((t) => t.venue === "Flap");
@@ -497,7 +597,7 @@ export async function onRequest(context: { readonly request: Request; readonly e
   }
 
   const cacheStorage = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=10", { method: "GET" });
+  const cacheKey = new Request("https://bnb.unrealized.trade/api/bnb-catalog?v=11", { method: "GET" });
   if (cacheStorage) {
     try {
       const hit = await cacheStorage.match(cacheKey);

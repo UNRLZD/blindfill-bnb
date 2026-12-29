@@ -55,7 +55,7 @@ export function buildAgentCliSnippet(opts: AgentCliSnippetOptions): string {
       : formatCliArg(trimmedRoot || rootFallback);
 
   const nymCmdPrefix = opts.viaNym
-    ? `npx -y -p @nymproject/mix-fetch@3.1.2 -p @unrlzd/blindfill@0.2.5 blindfill`
+    ? `npx -y -p @nymproject/mix-fetch@3.1.2 -p @unrlzd/blindfill@${BLINDFILL_SDK_VERSION} blindfill`
     : `npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION}`;
   const nymFlag = opts.viaNym ? " --nym" : "";
   const nymDesc = opts.viaNym

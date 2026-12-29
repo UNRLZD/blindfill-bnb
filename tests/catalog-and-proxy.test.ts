@@ -248,4 +248,71 @@ describe("Edge 429 backoff and catalog 24h change enrichment", () => {
     b.recordSuccess("gecko", 20_000);
     expect(b.isBlocked("gecko", 20_000)).toBe(false);
   });
+
+  it("surfaces live Four.meme pools before broad truncation and enriches on-chain Helper3 bondingProgressPct", async () => {
+    const curveAddr = "0x0568f69036eeb1d28dc579df88b4c3d8f07effff";
+    const word = (n: bigint) => n.toString(16).padStart(64, "0");
+    // version=2, manager=0x5c95...762b, funds=5000e18, maxFunds=8000e18 (62.5%), liquidityAdded=0
+    const helper3Result =
+      "0x" +
+      [
+        word(2n),
+        "0000000000000000000000005c952063c7fc8610ffdb798152d69f0b9550762b",
+        word(0n),
+        word(0n),
+        word(0n),
+        word(0n),
+        word(0n),
+        word(0n),
+        word(0n),
+        word(5_000n * 10n ** 18n),
+        word(8_000n * 10n ** 18n),
+        word(0n),
+      ].join("");
+
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/dexes/four-meme/pools")) {
+        return Response.json({
+          data: [
+            {
+              attributes: {
+                base_token_price_usd: "0.00042",
+                reserve_in_usd: "6500",
+                volume_usd: { h24: "12000" },
+                fdv_usd: "42000",
+              },
+              relationships: {
+                base_token: { data: { id: `bsc_${curveAddr}` } },
+                dex: { data: { id: "four-meme" } },
+              },
+            },
+          ],
+          included: [
+            {
+              id: `bsc_${curveAddr}`,
+              type: "token",
+              attributes: {
+                address: curveAddr,
+                symbol: "CURVE1",
+                name: "Live Four.meme Curve",
+                decimals: 18,
+                image_url: null,
+              },
+            },
+          ],
+        });
+      }
+      if (url.includes("bsc-rpc.publicnode.com")) {
+        return Response.json([{ jsonrpc: "2.0", id: 1, result: helper3Result }]);
+      }
+      return Response.json({ data: [], included: [], pairs: [] });
+    }));
+
+    const tokens = await buildEnrichedBnbCatalog();
+    const curve = tokens.find((t) => t.address === curveAddr);
+    expect(curve).toBeDefined();
+    expect(curve?.venue).toBe("Four.meme");
+    expect(curve?.bondingProgressPct).toBeCloseTo(62.5, 2);
+  });
 });

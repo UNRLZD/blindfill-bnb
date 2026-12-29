@@ -11,6 +11,7 @@ const externalCache = new TtlCache<unknown>(30_000, 5 * 60_000, 250);
 /** Exposed for unit tests only */
 export function _resetExternalGuardsForTest(): void {
   externalBackoff.reset();
+  externalCache.clear();
 }
 
 export function isUpstreamRateLimited(provider: string): boolean {

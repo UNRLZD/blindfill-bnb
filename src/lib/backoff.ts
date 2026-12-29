@@ -95,4 +95,8 @@ export class TtlCache<T> {
       staleUntilMs: nowMs + this.staleTtlMs,
     });
   }
+
+  clear(): void {
+    this.entries.clear();
+  }
 }

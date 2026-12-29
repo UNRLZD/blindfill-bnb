@@ -223,6 +223,45 @@ describe("Fail-closed MixGuard & NymMixTransport", () => {
     expect(mockMixFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("routes custom 0x BEP-20 lookup (/api/bsc-token-lookup + rpc-proxy) through Nym with 0 clearnet calls", async () => {
+    const { lookupBep20Token } = await import("../src/lib/bnbLookup");
+    const clearnetSpy = vi.spyOn(globalThis, "fetch");
+    const targetAddr = "0x902f1ebef695c72f425bdeef544edafeea05ffff";
+
+    const mockMixFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/bsc-token-lookup")) {
+        expect(url).toBe(`https://bnb.unrealized.trade/api/bsc-token-lookup?address=${targetAddr}`);
+        return new Response(
+          JSON.stringify({
+            pair: {
+              priceUsd: 0.00012,
+              liquidityUsd: 4200,
+              vol24hUsd: 8800,
+              mcapUsd: 120000,
+              venue: "Four.meme",
+              symbol: "CAPY",
+              name: "Capybara",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      expect(url).toBe(`${NYM_DIRECT_SOLVER_ORIGIN}/v1/rpc-proxy/bnb`);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    _setNymTransportForTest({ status: "ready", mixFetch: mockMixFetch, exitIp: "217.118.194.67" });
+    const found = await lookupBep20Token(targetAddr, []);
+    expect(found?.symbol).toBe("CAPY");
+    expect(found?.venue).toBe("Four.meme");
+    expect(clearnetSpy).toHaveBeenCalledTimes(0);
+    expect(mockMixFetch).toHaveBeenCalledTimes(5);
+  });
+
   it("keeps trade toast step labels concise while the footer carries the Nym timing note", () => {
     expect(nowOf({ kind: "buy", step: "", dex: "PancakeSwap" })[0]).toBe("Making a new wallet");
     expect(nowOf({ kind: "buy", step: "derive-w", dex: "PancakeSwap" })[0]).toBe("Getting a price");

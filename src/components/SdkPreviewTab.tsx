@@ -63,7 +63,7 @@ const LIVE_SPECS = [
   { label: "PancakeSwap & Flap", value: "V2/V3 SmartRouter for graduated Four.meme, Flap & BSC tokens" },
   { label: "Settlement", value: "$0.000 private intents.far fee · 0 public deposit links" },
   { label: "Sell Guards", value: "Local ABI decode of approve, sellToken, PCS V2 & V3 multicall" },
-  { label: "Developer SDK", value: "@unrlzd/blindfill@0.2.5 (--nym CLI) + bottom-right AI / CLI dock" },
+  { label: "Developer SDK", value: "@unrlzd/blindfill (--nym CLI) + bottom-right AI / CLI dock" },
 ] as const;
 
 const THREAT_MODEL_SPECS = [
@@ -163,6 +163,7 @@ export function SdkPreviewTab(props: {
   readonly attestation: AttestationReport | null;
   readonly attestationDown?: boolean;
   readonly rebalanceRoutes: readonly RebalanceRoute[];
+  readonly rebalanceLoaded?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const nearDotsSize = useNearDotsSize();
@@ -847,7 +848,11 @@ export function SdkPreviewTab(props: {
                   })}
                 </div>
               ) : (
-                <div className="muted-xs">Live BNB rebalance quotes loading from solver...</div>
+                <div className="muted-xs">
+                  {props.rebalanceLoaded || props.attestation !== null
+                    ? "Idle — solver BNB float is balanced (1Click quotes refresh on demand)."
+                    : "Checking solver rebalance status..."}
+                </div>
               )}
             </div>
 

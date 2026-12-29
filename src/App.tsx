@@ -145,6 +145,7 @@ export function App() {
   const [attestationDown, setAttestationDown] = useState(false);
   const [proofView, setProofView] = useState<ProofView | null>(null);
   const [rebalRoutes, setRebalRoutes] = useState<RebalanceRoute[]>([]);
+  const [rebalLoaded, setRebalLoaded] = useState(false);
   const [tickFlash, setTickFlash] = useState<Record<string, "up" | "down">>({});
   const [lastPollAt, setLastPollAt] = useState<number>(Date.now());
   const [nowSec, setNowSec] = useState<number>(0);
@@ -313,7 +314,10 @@ export function App() {
     fetchAttestation()
       .then((a) => active && setAttestation(a))
       .catch(() => active && setAttestationDown(true));
-    fetchRebalanceQuotes().then((r) => active && setRebalRoutes(r)).catch(() => {});
+    fetchRebalanceQuotes()
+      .then((r) => active && setRebalRoutes(r))
+      .catch(() => {})
+      .finally(() => active && setRebalLoaded(true));
 
     return () => {
       active = false;
@@ -1643,7 +1647,14 @@ export function App() {
               />
             )}
 
-            {pocTab === "sdk" && <SdkPreviewTab attestation={attestation} attestationDown={attestationDown} rebalanceRoutes={rebalRoutes} />}
+            {pocTab === "sdk" && (
+              <SdkPreviewTab
+                attestation={attestation}
+                attestationDown={attestationDown}
+                rebalanceRoutes={rebalRoutes}
+                rebalanceLoaded={rebalLoaded}
+              />
+            )}
 
             <footer className="poc-footer-bar" data-testid="poc-footer-bar">
               <FooterLinks className="poc-footer-links" testId="poc-footer-links" />

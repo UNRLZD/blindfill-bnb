@@ -159,9 +159,9 @@ interface DexPairMatch {
 }
 
 async function fetchDexScreenerBscPair(addrLower: string, callerSignal?: AbortSignal): Promise<DexPairMatch | null> {
-  const timed = createTimedSignal(callerSignal, DEXSCREENER_TIMEOUT_MS);
+  const timed = createTimedSignal(callerSignal, isNymActive() ? 20_000 : DEXSCREENER_TIMEOUT_MS);
   try {
-    const r = await fetch(`${SOLVER_API_BASE}/bsc-token-lookup?address=${encodeURIComponent(addrLower)}`, {
+    const r = await privacyFetch(`${SOLVER_API_BASE}/bsc-token-lookup?address=${encodeURIComponent(addrLower)}`, {
       signal: timed.signal,
     });
     if (!r.ok) return null;

@@ -1,6 +1,6 @@
 # BlindFill BNB
 
-> *There is no single silver-bullet privacy primitive — only composable legos. Real user-facing apps must layer distinct privacy primitives without breaking speed or usability. The winning products of the privacy era will be the ones that combine them seamlessly around what users actually need.*
+> *No single privacy tool solves everything. Privacy works as add-ons and Lego pieces, so a user-facing app has to combine different ones to stay usable. The winning products of the privacy era will be the ones that put those pieces together around what users need.*
 
 Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain (`chainId: 56`).
 

@@ -300,6 +300,8 @@ describe("UNRLZD BlindFill BNB UI", () => {
     );
 
     expect(html).toContain("BNB Chain execution");
+    expect(html).toContain("Nym Mixnet");
+    expect(html).toContain("/logos/nym.svg");
     expect(html).toContain("What Stays Private &amp; Known Limits");
     expect(html).toContain("Mainnet BSC Receipts");
     expect(html).not.toContain("2-RPC");

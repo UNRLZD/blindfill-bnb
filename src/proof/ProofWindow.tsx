@@ -34,27 +34,35 @@ const PATH: readonly (readonly [string, string])[] = [
   ["Deliver", "To a new address with no history"],
 ];
 
-function Execution() {
+function Execution({ nymActive }: { nymActive?: boolean }) {
   const [at, setAt] = useState(0);
+  const steps: readonly (readonly [string, string])[] = nymActive
+    ? [
+        ["Mix & Sign", "Signed on device, routed via 3-hop Nym Mixnet"],
+        PATH[1]!,
+        PATH[2]!,
+        PATH[3]!,
+      ]
+    : PATH;
   useEffect(() => {
     const tick = () =>
-      setAt(Math.floor(((performance.now() % TRIP_MS) / TRIP_MS) * PATH.length) % PATH.length);
+      setAt(Math.floor(((performance.now() % TRIP_MS) / TRIP_MS) * steps.length) % steps.length);
     tick();
     const id = setInterval(tick, 120);
     return () => clearInterval(id);
-  }, []);
+  }, [steps.length]);
   return (
     <div className="proof-path">
       <figure>
         <PathArt />
         <figcaption>
-          <span>Private</span>
+          <span>{nymActive ? "Nym · Private" : "Private"}</span>
           <span>Sealed enclave</span>
           <span>Public</span>
         </figcaption>
       </figure>
       <ol>
-        {PATH.map(([name, how], i) => (
+        {steps.map(([name, how], i) => (
           <li key={name} data-on={i === at || undefined}>
             <b>{name}</b>
             <span>{how}</span>
@@ -239,7 +247,7 @@ export function ProofWindow(props: {
           {props.view === "visibility" ? (
             <Visibility trade={props.trade} nymActive={props.nymActive} nymExitIp={props.nymExitIp} />
           ) : props.view === "execution" ? (
-            <Execution />
+            <Execution nymActive={props.nymActive} />
           ) : (
             <Attestation attestation={props.attestation} onCheckAgain={props.onCheckAgain} />
           )}

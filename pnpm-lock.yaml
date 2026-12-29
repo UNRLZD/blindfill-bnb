@@ -18,8 +18,8 @@ importers:
         specifier: 3.1.2
         version: 3.1.2
       '@unrlzd/blindfill':
-        specifier: 0.2.4
-        version: 0.2.4
+        specifier: 0.2.5
+        version: 0.2.5(@nymproject/mix-fetch@3.1.2)
       klinecharts:
         specifier: 10.0.3
         version: 10.0.3
@@ -514,10 +514,15 @@ packages:
   '@types/react@19.3.4':
     resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
 
-  '@unrlzd/blindfill@0.2.4':
-    resolution: {integrity: sha512-y66df4A8VrDkhF6eTrQ2MuZxGt/V3E2lMl6OaAZF1uZxWoGOegNWbkkgRO8xaoXx0EIIGncfBzAeg46RYVMtpQ==}
+  '@unrlzd/blindfill@0.2.5':
+    resolution: {integrity: sha512-+D9UIkzo2XGC0HSkDxj/JhZ4kFtp+mZ9ayQP58kpWQBq2xjNFoIjCh7drYY4mJnTyZCjXHP3kgU7lEVt1prF+A==}
     engines: {node: '>=22.12.0'}
     hasBin: true
+    peerDependencies:
+      '@nymproject/mix-fetch': 3.1.2
+    peerDependenciesMeta:
+      '@nymproject/mix-fetch':
+        optional: true
 
   '@vitejs/plugin-react@4.7.0':
     resolution: {integrity: sha512-gUu9hwfWvvEDBBmgtAowQCojwZmJ5mcLn3aufeCsitijs3+f2NsrPtlAWIR6OPiqljl96GVCUbLe0HyqIpVaoA==}
@@ -1241,10 +1246,12 @@ snapshots:
     dependencies:
       csstype: 3.2.4
 
-  '@unrlzd/blindfill@0.2.4':
+  '@unrlzd/blindfill@0.2.5(@nymproject/mix-fetch@3.1.2)':
     dependencies:
       '@noble/curves': 2.5.1
       '@noble/hashes': 2.5.1
+    optionalDependencies:
+      '@nymproject/mix-fetch': 3.1.2
 
   '@vitejs/plugin-react@4.7.0(vite@6.4.6)':
     dependencies:

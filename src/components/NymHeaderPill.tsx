@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, RotateCw, Shield, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { Loader2, RotateCw, X } from "lucide-react";
+import { Pane } from "../look/Glass.js";
 import {
   connectNymMixnet,
   disconnectNymMixnet,
   useNymState,
 } from "../lib/nymTransport.js";
 
-function statusLabel(status: "off" | "connecting" | "ready" | "error", needsReload: boolean): string {
+function statusLine(status: "off" | "connecting" | "ready" | "error", needsReload: boolean): string {
   if (status === "ready") return "Connected · 3-hop Sphinx";
   if (status === "connecting") return "Connecting 3-hop tunnel…";
-  if (status === "error") return "Connection error (fail-closed)";
-  if (needsReload) return "Stopped (reload to reconnect)";
-  return "Off (standard HTTPS)";
+  if (status === "error") return "Connection error · clearnet blocked";
+  if (needsReload) return "Stopped · reload to reconnect";
+  return "Off · direct HTTPS";
 }
 
 export function NymHeaderPill() {
@@ -43,13 +44,13 @@ export function NymHeaderPill() {
   }, [open]);
 
   const handleConnect = () => {
-    if (nym.tradeLocked) return;
+    if (nym.tradeLocked || nym.status === "connecting") return;
     if (nym.needsReload) {
       window.location.reload();
       return;
     }
     void connectNymMixnet().catch(() => {
-      // Error state is rendered inline inside the popover (fail-closed stays ON).
+      // Error state renders inline inside the popover (fail-closed stays active).
     });
   };
 
@@ -58,6 +59,16 @@ export function NymHeaderPill() {
     void disconnectNymMixnet().catch(() => {});
   };
 
+  const handleSwitchToggle = () => {
+    if (nym.tradeLocked || nym.status === "connecting") return;
+    if (nym.status === "ready") {
+      handleDisconnect();
+    } else {
+      handleConnect();
+    }
+  };
+
+  const isOn = nym.status === "ready";
   const pillText =
     nym.status === "ready"
       ? "Nym · 3 hops"
@@ -74,14 +85,14 @@ export function NymHeaderPill() {
         ? "Connecting Nym 3-hop Mixnet tunnel"
         : nym.status === "error"
           ? "Nym Mixnet error — clearnet fallback blocked"
-          : "Enable Nym 3-hop Mixnet IP privacy";
+          : "Turn on Nym 3-hop Mixnet IP privacy";
 
   return (
     <div ref={rootRef} className="nym-pill-wrap">
       <button
         ref={triggerRef}
         type="button"
-        className={`nym-pill num is-${nym.status}`}
+        className={`nym-pill glass num is-${nym.status}${open ? " is-open" : ""}`}
         data-testid="nym-header-pill"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -89,14 +100,18 @@ export function NymHeaderPill() {
         title={pillTitle}
         onClick={() => setOpen((v) => !v)}
       >
+        <Pane />
         {nym.status === "connecting" ? (
-          <Loader2 size={13} strokeWidth={2} className="spin" aria-hidden="true" />
-        ) : nym.status === "ready" ? (
-          <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
-        ) : nym.status === "error" ? (
-          <ShieldAlert size={13} strokeWidth={2} aria-hidden="true" />
+          <Loader2 size={15} strokeWidth={2} className="nym-pill-spin spin" aria-hidden="true" />
         ) : (
-          <Shield size={13} strokeWidth={1.9} aria-hidden="true" />
+          <img
+            src="/logos/nym.svg"
+            alt=""
+            width={16}
+            height={16}
+            className={`nym-pill-logo is-${nym.status}`}
+            aria-hidden="true"
+          />
         )}
         <span className="nym-pill-label-full">{pillText}</span>
         <span className="nym-pill-label-short">Nym</span>
@@ -112,14 +127,11 @@ export function NymHeaderPill() {
         >
           <header className="nym-pop-head">
             <div className="nym-pop-title">
-              {nym.status === "ready" ? (
-                <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
-              ) : nym.status === "error" ? (
-                <ShieldAlert size={15} strokeWidth={2} aria-hidden="true" />
-              ) : (
-                <Shield size={15} strokeWidth={1.9} aria-hidden="true" />
-              )}
-              <span>Nym Mixnet</span>
+              <img src="/logos/nym.svg" alt="" width={22} height={22} className="nym-pop-logo" aria-hidden="true" />
+              <div>
+                <h2>Nym Mixnet</h2>
+                <p data-testid="nym-pop-status">{statusLine(nym.status, nym.needsReload)}</p>
+              </div>
             </div>
             <button
               type="button"
@@ -130,87 +142,12 @@ export function NymHeaderPill() {
                 triggerRef.current?.focus({ preventScroll: true });
               }}
             >
-              <X size={13} strokeWidth={2.1} aria-hidden="true" />
+              <X size={14} strokeWidth={2.1} aria-hidden="true" />
             </button>
           </header>
 
-          <dl className="nym-pop-rows">
-            <div>
-              <dt>Status</dt>
-              <dd className="num" data-testid="nym-pop-status">
-                {statusLabel(nym.status, nym.needsReload)}
-              </dd>
-            </div>
-            <div>
-              <dt>Exit Gateway IP</dt>
-              <dd className="num" data-testid="nym-pop-exit-ip">
-                {nym.exitIp ?? (nym.status === "ready" ? "Unreachable" : "--")}
-              </dd>
-            </div>
-            <div>
-              <dt>Handshake / Enclave</dt>
-              <dd className="num">
-                {nym.handshakeMs !== null
-                  ? `${nym.handshakeMs.toLocaleString("en-US")} ms / ${
-                      nym.attestationMs !== null ? `${nym.attestationMs.toLocaleString("en-US")} ms` : "--"
-                    }`
-                  : "--"}
-              </dd>
-            </div>
-            <div>
-              <dt>Fail-Closed Guard</dt>
-              <dd className="num" data-testid="nym-pop-guard">
-                {nym.status === "off"
-                  ? "Standby"
-                  : `${nym.routedRequests} routed · ${nym.blockedClearnetAttempts} blocked`}
-              </dd>
-            </div>
-          </dl>
-
-          {nym.lastError && (
-            <p className="nym-pop-error" role="alert" data-testid="nym-pop-error">
-              {nym.lastError}
-            </p>
-          )}
-
-          <div className="nym-pop-actions">
-            {nym.status === "ready" ? (
-              <button
-                type="button"
-                className="nym-pop-btn is-secondary"
-                data-testid="nym-disconnect-btn"
-                disabled={nym.tradeLocked}
-                onClick={handleDisconnect}
-              >
-                {nym.tradeLocked ? "Locked during trade…" : "Disconnect"}
-              </button>
-            ) : nym.status === "connecting" ? (
-              <button type="button" className="nym-pop-btn" disabled>
-                <Loader2 size={14} strokeWidth={2} className="spin" aria-hidden="true" />
-                <span>Connecting 3-hop tunnel…</span>
-              </button>
-            ) : nym.status === "error" ? (
-              <>
-                <button
-                  type="button"
-                  className="nym-pop-btn"
-                  data-testid="nym-connect-btn"
-                  disabled={nym.tradeLocked}
-                  onClick={handleConnect}
-                >
-                  Retry Connection
-                </button>
-                <button
-                  type="button"
-                  className="nym-pop-btn is-secondary"
-                  data-testid="nym-disconnect-btn"
-                  disabled={nym.tradeLocked}
-                  onClick={handleDisconnect}
-                >
-                  Turn Off
-                </button>
-              </>
-            ) : (
+          <div className="nym-pop-body">
+            {nym.needsReload ? (
               <button
                 type="button"
                 className="nym-pop-btn"
@@ -218,21 +155,99 @@ export function NymHeaderPill() {
                 disabled={nym.tradeLocked}
                 onClick={handleConnect}
               >
-                {nym.needsReload ? (
-                  <>
-                    <RotateCw size={13} strokeWidth={2.1} aria-hidden="true" />
-                    <span>Reload &amp; Reconnect</span>
-                  </>
+                <RotateCw size={14} strokeWidth={2.2} aria-hidden="true" />
+                <span>Reload &amp; reconnect</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isOn}
+                className="nym-pop-switchrow"
+                data-testid={isOn ? "nym-disconnect-btn" : "nym-connect-btn"}
+                disabled={nym.tradeLocked || nym.status === "connecting"}
+                onClick={handleSwitchToggle}
+              >
+                <span>
+                  <b>Route through Nym</b>
+                  <small>
+                    {nym.tradeLocked
+                      ? "Locked until trade finishes"
+                      : nym.status === "connecting"
+                        ? "Establishing 3-hop Sphinx tunnel…"
+                        : isOn
+                          ? "IP hidden from solver & RPCs"
+                          : "3-hop Sphinx IP privacy"}
+                  </small>
+                </span>
+                {nym.status === "connecting" ? (
+                  <Loader2 size={16} strokeWidth={2.1} className="nym-pill-spin spin" aria-hidden="true" />
                 ) : (
-                  <span>Connect Nym Mixnet</span>
+                  <i className="mvp-switch" aria-hidden="true" />
                 )}
               </button>
             )}
-          </div>
 
-          <p className="nym-pop-scope">
-            Auth, quotes, fills, private USDC, attestation &amp; wallet scans route over Nym with clearnet fallback blocked. Public market charts stay fast on edge.
-          </p>
+            <div className="nym-pop-well">
+              <dl className="nym-pop-rows">
+                <div>
+                  <dt>Exit IP</dt>
+                  <dd className="num" data-testid="nym-pop-exit-ip">
+                    {nym.exitIp ?? (nym.status === "ready" ? "Unreachable" : "--")}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Handshake / Enclave</dt>
+                  <dd className="num">
+                    {nym.handshakeMs !== null
+                      ? `${nym.handshakeMs.toLocaleString("en-US")} ms / ${
+                          nym.attestationMs !== null ? `${nym.attestationMs.toLocaleString("en-US")} ms` : "--"
+                        }`
+                      : "--"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Clearnet fallback</dt>
+                  <dd className="num" data-testid="nym-pop-guard">
+                    {nym.status === "off"
+                      ? "Standby"
+                      : `Blocked · ${nym.routedRequests} routed`}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            {nym.lastError && (
+              <>
+                <p className="nym-pop-error" role="alert" data-testid="nym-pop-error">
+                  {nym.lastError}
+                </p>
+                <div className="nym-pop-actions">
+                  <button
+                    type="button"
+                    className="nym-pop-btn"
+                    disabled={nym.tradeLocked}
+                    onClick={handleConnect}
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    className="nym-pop-btn is-secondary"
+                    data-testid="nym-disconnect-btn"
+                    disabled={nym.tradeLocked}
+                    onClick={handleDisconnect}
+                  >
+                    Turn off
+                  </button>
+                </div>
+              </>
+            )}
+
+            <p className="nym-pop-scope">
+              Hides your IP on auth, quotes, fills, private cash, and wallet scans. Market charts stay fast on edge.
+            </p>
+          </div>
         </section>
       )}
     </div>

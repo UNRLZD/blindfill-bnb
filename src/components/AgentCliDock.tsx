@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronUp, Copy, Eye, EyeOff, Shield, ShieldCheck, Terminal, X } from "lucide-react";
+import { Check, ChevronUp, Copy, Eye, EyeOff, Terminal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 const BLINDFILL_SDK_VERSION = "latest";
@@ -360,11 +360,14 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
                     clearCopied();
                   }}
                 >
-                  {viaNym ? (
-                    <ShieldCheck size={12} strokeWidth={2.1} aria-hidden="true" />
-                  ) : (
-                    <Shield size={12} strokeWidth={1.9} aria-hidden="true" />
-                  )}
+                  <img
+                    src="/logos/nym.svg"
+                    alt=""
+                    width={14}
+                    height={14}
+                    className={`agent-dock-nym-ico${viaNym ? " is-on" : ""}`}
+                    aria-hidden="true"
+                  />
                   <span>Via Nym Mixnet</span>
                 </button>
               </div>

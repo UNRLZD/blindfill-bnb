@@ -210,20 +210,19 @@ export function SdkPreviewTab(props: {
           </p>
         </div>
 
-        {/* Desktop & Tablet Technical SVG Blueprint (BNB-Only) */}
+        {/* Desktop & Tablet Technical SVG Blueprint (3-Layer Privacy: Nym -> NEAR Intents -> Intel TDX Solver -> BSC) */}
         <div className="ep-svg-blueprint" aria-label="BlindFill BNB protocol architecture schematic">
           <svg
-            viewBox="0 0 1120 340"
+            viewBox="0 0 1280 340"
             className="ep-blueprint-svg"
             role="img"
-            aria-label="Technical protocol diagram showing BNB/USDC funding and UNRLZD client routing through NEAR Confidential Intents and BlindFill Intel TDX Solver to Four.meme TokenManager2 and PancakeSwap V2/V3 on BNB Chain"
+            aria-label="Technical protocol diagram showing device funding and SDK routing optionally through Layer 0 Nym 3-hop Mixnet into Layer 1 NEAR Confidential Intents and Layer 2 BlindFill Intel TDX Solver to Four.meme TokenManager2, PancakeSwap V2/V3, and Flap on BNB Chain"
           >
             <defs>
               <radialGradient id="hubHalo" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stopColor="#ffffff" stopOpacity="0.065" />
                 <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
               </radialGradient>
-
 
               <marker id="arrSilver" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                 <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#d4d4d4" />
@@ -238,159 +237,191 @@ export function SdkPreviewTab(props: {
                 <path d="M 9 1.5 L 1.5 5 L 9 8.5 z" fill="#70706e" />
               </marker>
 
-              <clipPath id="clipUsdc"><circle cx="42" cy="73" r="8" /></clipPath>
-              <clipPath id="clipBnbIn"><circle cx="58" cy="73" r="8" /></clipPath>
-              <clipPath id="clipNearIntents"><rect x="312" y="89" width="34" height="34" rx="7" /></clipPath>
+              <clipPath id="clipUsdc"><circle cx="38" cy="73" r="8" /></clipPath>
+              <clipPath id="clipBnbIn"><circle cx="54" cy="73" r="8" /></clipPath>
+              <clipPath id="clipNym"><rect x="266" y="87" width="30" height="30" rx="7" /></clipPath>
+              <clipPath id="clipNearIntents"><rect x="490" y="89" width="34" height="34" rx="7" /></clipPath>
             </defs>
 
-            <circle cx="412" cy="170" r="142" fill="url(#hubHalo)" />
+            <circle cx="584" cy="170" r="160" fill="url(#hubHalo)" />
 
-            {/* LEFT INGRESS BEZIER CURVES (x=224 -> x=290) */}
-            <path d="M 224 85 C 260 85, 256 149, 290 153" fill="none" stroke="#424240" strokeWidth="1.25" markerEnd="url(#arrDim)" />
-            <path d="M 224 170 L 290 170" fill="none" stroke="#525250" strokeWidth="1.25" markerEnd="url(#arrSilver)" />
-            <path d="M 224 255 C 260 255, 256 191, 290 187" fill="none" stroke="#424240" strokeWidth="1.25" markerEnd="url(#arrDim)" />
+            {/* STAGE 1 -> STAGE 2 INGRESS BEZIER CURVES (x=202 -> x=248) */}
+            <path d="M 202 85 C 228 85, 224 148, 248 152" fill="none" stroke="#424240" strokeWidth="1.25" markerEnd="url(#arrDim)" />
+            <path d="M 202 170 L 248 170" fill="none" stroke="#525250" strokeWidth="1.25" markerEnd="url(#arrSilver)" />
+            <path d="M 202 255 C 228 255, 224 192, 248 188" fill="none" stroke="#424240" strokeWidth="1.25" markerEnd="url(#arrDim)" />
 
-            <path d="M 224 85 C 260 85, 256 149, 290 153" fill="none" stroke="#d4d4d4" strokeWidth="1.2" strokeOpacity="0.45" className="ep-svg-flow" />
-            <path d="M 224 170 L 290 170" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
-            <path d="M 224 255 C 260 255, 256 191, 290 187" fill="none" stroke="#d4d4d4" strokeWidth="1.2" strokeOpacity="0.45" className="ep-svg-flow" />
+            <path d="M 202 85 C 228 85, 224 148, 248 152" fill="none" stroke="#d4d4d4" strokeWidth="1.2" strokeOpacity="0.45" className="ep-svg-flow" />
+            <path d="M 202 170 L 248 170" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
+            <path d="M 202 255 C 228 255, 224 192, 248 188" fill="none" stroke="#d4d4d4" strokeWidth="1.2" strokeOpacity="0.45" className="ep-svg-flow" />
 
             {/* LEFT INGRESS NODE 1: Private BNB / USDC Funding */}
-            <rect x="20" y="51" width="204" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
-            <image href="/logos/usdc.svg" x="34" y="65" width="16" height="16" clipPath="url(#clipUsdc)" />
-            <image href="/chains/bnb.svg" x="50" y="65" width="16" height="16" clipPath="url(#clipBnbIn)" />
-            <text x="74" y="77" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
+            <rect x="16" y="51" width="186" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
+            <image href="/logos/usdc.svg" x="30" y="65" width="16" height="16" clipPath="url(#clipUsdc)" />
+            <image href="/chains/bnb.svg" x="46" y="65" width="16" height="16" clipPath="url(#clipBnbIn)" />
+            <text x="69" y="77" fill="#f4f4f2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Private USDC Vault
             </text>
-            <text x="34" y="101" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="30" y="101" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Deposit BNB or USDC on BSC
             </text>
 
             {/* LEFT INGRESS NODE 2: UNRLZD Terminal & SDK */}
-            <rect x="20" y="136" width="204" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
-            <image href="/brand/pfp-header.png" x="34" y="150" width="18" height="18" />
-            <text x="58" y="163" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
+            <rect x="16" y="136" width="186" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
+            <image href="/brand/pfp-header.png" x="30" y="150" width="18" height="18" />
+            <text x="54" y="163" fill="#f4f4f2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               BlindFill BNB &amp; SDK
             </text>
-            <text x="34" y="186" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="30" y="186" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Client-signed · local keys
             </text>
 
             {/* LEFT INGRESS NODE 3: Zero Gas Pre-Warming */}
-            <rect x="20" y="221" width="204" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
-            <path d="M 41 236 L 35 245 H 41 L 39 252 L 47 242 H 41 Z" fill="#f4f4f2" />
-            <text x="56" y="248" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
+            <rect x="16" y="221" width="186" height="68" rx="14" fill="rgba(244,244,242,0.06)" />
+            <path d="M 37 236 L 31 245 H 37 L 35 252 L 43 242 H 37 Z" fill="#f4f4f2" />
+            <text x="51" y="248" fill="#f4f4f2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Zero Gas Pre-Warming
             </text>
-            <text x="34" y="271" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="30" y="271" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Refundable BNB gas dust incl.
             </text>
 
-            {/* CENTER HUB: NEAR Confidential Intents */}
-            <rect x="294" y="67" width="236" height="206" rx="18" fill="rgba(244,244,242,0.1)" />
-            <image href="/logos/near-intents.jpg" x="312" y="89" width="34" height="34" clipPath="url(#clipNearIntents)" preserveAspectRatio="xMidYMid slice" />
-            <text x="356" y="103" fill="#f4f4f2" fontSize="14" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
+            {/* LAYER 0 HUB: Nym 3-Hop Mixnet (x=252..424) */}
+            <rect x="252" y="67" width="172" height="206" rx="18" fill="rgba(244,244,242,0.09)" />
+            <image href="/logos/nym.svg" x="266" y="87" width="30" height="30" clipPath="url(#clipNym)" />
+            <text x="305" y="100" fill="#f4f4f2" fontSize="13.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
+              Nym Mixnet
+            </text>
+            <text x="305" y="116" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+              Layer 0 · optional
+            </text>
+            <line x1="266" y1="133" x2="410" y2="133" stroke="rgba(255,255,255,0.1)" />
+            <text x="266" y="156" fill="#f4f4f2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+              3-hop Sphinx routing
+            </text>
+            <text x="266" y="177" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+              Hides IP &amp; timing
+            </text>
+            <text x="266" y="198" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+              Fail-closed MixGuard
+            </text>
+            <rect x="266" y="220" width="144" height="28" rx="14" fill="rgba(244,244,242,0.1)" />
+            <text x="338" y="238" textAnchor="middle" fill="#d4d4d2" fontSize="10.5" fontFamily="Schibsted Grotesk, sans-serif">
+              Browser &amp; CLI --nym
+            </text>
+
+            {/* STAGE 2 -> STAGE 3 CONNECTOR (x=424 -> x=470) */}
+            <path d="M 424 170 L 468 170" fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth="1.35" markerEnd="url(#arrSilver)" />
+            <path d="M 424 170 L 468 170" fill="none" stroke="#f4f4f2" strokeWidth="1.4" strokeOpacity="0.65" className="ep-svg-flow" />
+            <text x="446" y="156" textAnchor="middle" fill="#a3a3a1" fontSize="10.5" fontFamily="Schibsted Grotesk, sans-serif">
+              3 hops
+            </text>
+
+            {/* LAYER 1 CENTER HUB: NEAR Confidential Intents (x=472..696) */}
+            <rect x="472" y="67" width="224" height="206" rx="18" fill="rgba(244,244,242,0.1)" />
+            <image href="/logos/near-intents.jpg" x="490" y="89" width="34" height="34" clipPath="url(#clipNearIntents)" preserveAspectRatio="xMidYMid slice" />
+            <text x="534" y="103" fill="#f4f4f2" fontSize="13.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
               NEAR Confidential
             </text>
-            <text x="356" y="120" fill="#f4f4f2" fontSize="14" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
+            <text x="534" y="120" fill="#f4f4f2" fontSize="13.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
               Intents
             </text>
-            <text x="312" y="146" fill="#b5b5b3" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="490" y="146" fill="#b5b5b3" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               intents.far private shard
             </text>
-            <line x1="312" y1="161" x2="512" y2="161" stroke="rgba(255,255,255,0.1)" />
-            <text x="312" y="185" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
+            <line x1="490" y1="161" x2="678" y2="161" stroke="rgba(255,255,255,0.1)" />
+            <text x="490" y="185" fill="#f4f4f2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               $0.000 fee · 0 public txs
             </text>
-            <text x="312" y="207" fill="#a3a3a1" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="490" y="207" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               SHIELD screened · PBFT
             </text>
-            <text x="312" y="229" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="490" y="229" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Unified private USDC vault
             </text>
-            <text x="312" y="255" fill="#d4d4d2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="490" y="255" fill="#d4d4d2" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Self-custodial clearing layer
             </text>
 
-            {/* BIDIRECTIONAL SETTLEMENT BUS (x=530 -> x=628) */}
-            <path d="M 530 153 L 625 153" fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth="1.35" markerEnd="url(#arrSilver)" />
-            <path d="M 530 153 L 625 153" fill="none" stroke="#f4f4f2" strokeWidth="1.4" strokeOpacity="0.68" className="ep-svg-flow" />
-            <text x="579" y="141" textAnchor="middle" fill="#d4d4d2" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            {/* BIDIRECTIONAL SETTLEMENT BUS (x=696 -> x=788) */}
+            <path d="M 696 153 L 784 153" fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth="1.35" markerEnd="url(#arrSilver)" />
+            <path d="M 696 153 L 784 153" fill="none" stroke="#f4f4f2" strokeWidth="1.4" strokeOpacity="0.68" className="ep-svg-flow" />
+            <text x="741" y="141" textAnchor="middle" fill="#d4d4d2" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               intents.far pay
             </text>
 
-            <path d="M 533 187 L 628 187" fill="none" stroke="#525250" strokeWidth="1.2" strokeDasharray="3 3" markerStart="url(#arrLeftDim)" />
-            <text x="580" y="204" textAnchor="middle" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <path d="M 699 187 L 788 187" fill="none" stroke="#525250" strokeWidth="1.2" strokeDasharray="3 3" markerStart="url(#arrLeftDim)" />
+            <text x="742" y="204" textAnchor="middle" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               sell credit
             </text>
 
-            {/* MID-RIGHT NODE: BlindFill BNB Solver */}
-            <rect x="630" y="79" width="202" height="182" rx="18" fill="rgba(244,244,242,0.1)" />
-            <image href="/brand/pfp-header.png" x="646" y="97" width="22" height="22" />
-            <text x="676" y="108" fill="#f4f4f2" fontSize="13.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
+            {/* LAYER 2 MID-RIGHT NODE: BlindFill BNB Solver (x=790..988) */}
+            <rect x="790" y="79" width="198" height="182" rx="18" fill="rgba(244,244,242,0.1)" />
+            <image href="/brand/pfp-header.png" x="806" y="97" width="22" height="22" />
+            <text x="836" y="108" fill="#f4f4f2" fontSize="13.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="700">
               BlindFill Solver
             </text>
-            <text x="676" y="123" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="836" y="123" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               BNB Chain (56) Router
             </text>
-            <line x1="646" y1="139" x2="816" y2="139" stroke="rgba(255,255,255,0.09)" />
-            <text x="646" y="161" fill="#e2e2e0" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
+            <line x1="806" y1="139" x2="972" y2="139" stroke="rgba(255,255,255,0.09)" />
+            <text x="806" y="161" fill="#e2e2e0" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Working BNB float execution
             </text>
-            <text x="646" y="181" fill="#a3a3a1" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="806" y="181" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               Atomic BSC DEX &amp; curve fills
             </text>
-            <text x="646" y="201" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="806" y="201" fill="#a3a3a1" fontSize="11.5" fontFamily="Schibsted Grotesk, sans-serif">
               $0 resting user custody
             </text>
-            <rect x="646" y="217" width="170" height="28" rx="14" fill="rgba(244,244,242,0.1)" />
-            <text x="731" y="235" textAnchor="middle" fill="#c8c8c6" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <rect x="806" y="217" width="166" height="28" rx="14" fill="rgba(244,244,242,0.1)" />
+            <text x="889" y="235" textAnchor="middle" fill="#c8c8c6" fontSize="10.5" fontFamily="Schibsted Grotesk, sans-serif">
               {enclaveNodeLabel}
             </text>
 
-            {/* RIGHT EGRESS BEZIER FAN-OUT (x=832 -> x=894) */}
-            <path d="M 832 136 C 864 136, 864 82, 894 82" fill="none" stroke="#525250" strokeWidth="1.25" markerEnd="url(#arrSilver)" />
-            <path d="M 832 170 L 894 170" fill="none" stroke="#525250" strokeWidth="1.25" markerEnd="url(#arrSilver)" />
-            <path d="M 832 204 C 864 204, 864 258, 894 258" fill="none" stroke="#767674" strokeWidth="1.25" strokeDasharray="4 4" markerEnd="url(#arrMono)" />
+            {/* RIGHT EGRESS BEZIER FAN-OUT (x=988 -> x=1046) */}
+            <path d="M 988 136 C 1018 136, 1018 82, 1046 82" fill="none" stroke="#525250" strokeWidth="1.25" markerEnd="url(#arrSilver)" />
+            <path d="M 988 170 L 1046 170" fill="none" stroke="#525250" strokeWidth="1.25" markerEnd="url(#arrSilver)" />
+            <path d="M 988 204 C 1018 204, 1018 258, 1046 258" fill="none" stroke="#767674" strokeWidth="1.25" strokeDasharray="4 4" markerEnd="url(#arrMono)" />
 
-            <path d="M 832 136 C 864 136, 864 82, 894 82" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
-            <path d="M 832 170 L 894 170" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
+            <path d="M 988 136 C 1018 136, 1018 82, 1046 82" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
+            <path d="M 988 170 L 1046 170" fill="none" stroke="#d4d4d4" strokeWidth="1.25" strokeOpacity="0.6" className="ep-svg-flow" />
 
             {/* RIGHT DESTINATION 1: Four.meme TokenManager2 */}
-            <rect x="898" y="47" width="202" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
-            <image href="/logos/fourmeme.png" x="910" y="64" width="20" height="20" />
-            <text x="938" y="72" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
+            <rect x="1050" y="47" width="214" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
+            <image href="/logos/fourmeme.png" x="1062" y="64" width="20" height="20" />
+            <text x="1090" y="72" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Four.meme Curve
             </text>
-            <text x="938" y="90" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="1090" y="90" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               TokenManager2 · Fresh wallet
             </text>
-            <text x="938" y="105" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="1090" y="105" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               0x5c95…762b
             </text>
 
             {/* RIGHT DESTINATION 2: PancakeSwap V2/V3 */}
-            <rect x="898" y="135" width="202" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
-            <image href="/logos/pancakeswap.png" x="910" y="152" width="20" height="20" />
-            <text x="938" y="160" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
+            <rect x="1050" y="135" width="214" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
+            <image href="/logos/pancakeswap.png" x="1062" y="152" width="20" height="20" />
+            <text x="1090" y="160" fill="#f4f4f2" fontSize="12.5" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               PancakeSwap V2/V3
             </text>
-            <text x="938" y="178" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="1090" y="178" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               SmartRouter · Fresh wallet
             </text>
-            <text x="938" y="193" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="1090" y="193" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Graduated &amp; Spot BEP-20
             </text>
 
             {/* RIGHT DESTINATION 3: Flap Graduated & Fresh wallet */}
-            <rect x="898" y="223" width="202" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
-            <image href="/logos/flap.png" x="910" y="240" width="20" height="20" />
-            <text x="938" y="248" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
+            <rect x="1050" y="223" width="214" height="70" rx="14" fill="rgba(244,244,242,0.06)" />
+            <image href="/logos/flap.png" x="1062" y="240" width="20" height="20" />
+            <text x="1090" y="248" fill="#f4f4f2" fontSize="12" fontFamily="Schibsted Grotesk, sans-serif" fontWeight="600">
               Flap → Fresh wallet
             </text>
-            <text x="938" y="266" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="1090" y="266" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               m/44&apos;/60&apos;/0&apos;/0/k · 0 prior txs
             </text>
-            <text x="938" y="281" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
+            <text x="1090" y="281" fill="#a3a3a1" fontSize="11" fontFamily="Schibsted Grotesk, sans-serif">
               Zero link to deposit source
             </text>
           </svg>
@@ -409,6 +440,28 @@ export function SdkPreviewTab(props: {
                 <span className="ep-hub-title">Private USDC Vault · BlindFill BNB</span>
               </div>
               <div className="ep-hub-sub num">Deposit BNB/USDC · Client-signed · Zero gas pre-warming</div>
+            </div>
+
+            <div className="ep-hub-mob-conn" aria-hidden="true">
+              <span className="ep-hub-mob-rail" />
+              <span className="ep-hub-mob-conn-lbl num">
+                <ArrowDown size={11} strokeWidth={2.2} />
+                <span>optional 3-hop mixnet</span>
+              </span>
+            </div>
+
+            <div className="ep-hub-mob-card">
+              <div className="ep-hub-mob-top">
+                <img src="/logos/nym.svg" alt="Nym Mixnet" width={22} height={22} className="ep-logo-sq" />
+                <div className="ep-hub-mob-core-meta">
+                  <span className="ep-hub-title">Nym Mixnet</span>
+                  <span className="ep-hub-sub num">Layer 0 · 3-hop Sphinx · hides IP &amp; timing</span>
+                </div>
+              </div>
+              <div className="ep-hub-mob-specs num">
+                <span>Fail-closed MixGuard</span>
+                <span>Browser &amp; CLI --nym</span>
+              </div>
             </div>
 
             <div className="ep-hub-mob-conn" aria-hidden="true">

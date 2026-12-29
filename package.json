@@ -23,7 +23,7 @@
     "@fontsource/chivo-mono": "^5.3.1",
     "@fontsource/schibsted-grotesk": "^5.3.1",
     "@nymproject/mix-fetch": "3.1.2",
-    "@unrlzd/blindfill": "0.2.4",
+    "@unrlzd/blindfill": "0.2.5",
     "klinecharts": "10.0.3",
     "lucide-react": "^1.89.0",
     "motion": "15.0.2",

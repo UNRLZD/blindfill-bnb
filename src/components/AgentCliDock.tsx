@@ -65,7 +65,7 @@ export function buildAgentCliSnippet(opts: AgentCliSnippetOptions): string {
     return [
       "Run:",
       `BLINDFILL_DEMO_ROOT=${displayRoot} npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION} --chain=bnb --code=${displayCode} --json`,
-      "Verify the sealed Intel TDX enclave quote and live HTTPS certificate match on solver.unrealized.trade, run a $1 private BNB Chain (Four.meme / PancakeSwap) buy and reverse sell back to private USDC on this disposable $10 demo session, and share the BscScan explorer links.",
+      "Verify the sealed Intel TDX enclave quote and live HTTPS certificate match on solver.unrealized.trade, run a $1 private BNB Chain (Four.meme / PancakeSwap) buy and reverse sell back to private USDC on this disposable $5 demo session, and share the BscScan explorer links.",
     ].join("\n");
   }
 
@@ -213,7 +213,7 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
           ? "Zero-spend sealed enclave and quote check"
           : isBetaSession
             ? "Self-funded beta root is withheld (fill YOUR_BETA_ROOT_HEX locally)"
-            : "Includes your disposable $10 demo session key",
+            : "Includes your disposable $5 demo session key",
     });
     copiedTimerRef.current = setTimeout(() => {
       setCopied(false);
@@ -226,7 +226,7 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
       ? "Verify the enclave and quote for $0"
       : isBetaSession
         ? "Self-funded beta root is never copied into prompts"
-        : "Includes disposable $10 demo key";
+        : "Includes disposable $5 demo key";
 
   const copyLabel = copied ? "Copied" : target === "agent" ? "Copy Prompt" : "Copy Command";
 

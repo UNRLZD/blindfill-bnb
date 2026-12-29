@@ -107,7 +107,7 @@ export function LoginModal(props: {
         <h2 id="login-modal-title" className="login-modal-title">
           Sign in to trade privately
         </h2>
-        <p className="login-modal-sub">A demo code comes with $10 to trade. No wallet needed.</p>
+        <p className="login-modal-sub">A demo code comes with $5 to trade. No wallet needed.</p>
 
         <form onSubmit={handleSubmit} className="login-modal-form">
           <div className="eg-cmd-bar" data-wrong={error ? "true" : undefined}>

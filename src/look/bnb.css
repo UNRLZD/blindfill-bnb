@@ -831,10 +831,20 @@
   opacity: 1;
 }
 
-/* Keep "Recovery Scanner" on one clean line beside the 3-way RPC toggle */
+/* Keep "Recovery Scanner" on one crisp vertically-centered line beside Proxy | Direct | Nym */
 .zc-find .zc-head {
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 8px 16px;
+}
+.zc-find .zc-head .poc-col-title {
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .zc-find .zc-head {
+    flex-wrap: wrap;
+    padding: 12px 16px 8px;
+  }
 }
 
 /* Trade toast Nym IP-privacy footer note */

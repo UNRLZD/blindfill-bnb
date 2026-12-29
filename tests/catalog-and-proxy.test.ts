@@ -249,8 +249,9 @@ describe("Edge 429 backoff and catalog 24h change enrichment", () => {
     expect(b.isBlocked("gecko", 20_000)).toBe(false);
   });
 
-  it("surfaces live Four.meme pools before broad truncation and enriches on-chain Helper3 bondingProgressPct", async () => {
+  it("surfaces logo'd live Four.meme pools before broad truncation, enriches Helper3 bondingProgressPct, and drops logo-less rows", async () => {
     const curveAddr = "0x0568f69036eeb1d28dc579df88b4c3d8f07effff";
+    const noLogoAddr = "0x0bf1a540623e91e3e193ed222f930d3fb960ffff";
     const word = (n: bigint) => n.toString(16).padStart(64, "0");
     // version=2, manager=0x5c95...762b, funds=5000e18, maxFunds=8000e18 (62.5%), liquidityAdded=0
     const helper3Result =
@@ -272,7 +273,7 @@ describe("Edge 429 backoff and catalog 24h change enrichment", () => {
 
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/dexes/four-meme/pools")) {
+      if (url.includes("/dexes/four-meme/pools?include=base_token&page=1")) {
         return Response.json({
           data: [
             {
@@ -287,6 +288,18 @@ describe("Edge 429 backoff and catalog 24h change enrichment", () => {
                 dex: { data: { id: "four-meme" } },
               },
             },
+            {
+              attributes: {
+                base_token_price_usd: "0.00010",
+                reserve_in_usd: "2500",
+                volume_usd: { h24: "3000" },
+                fdv_usd: "10000",
+              },
+              relationships: {
+                base_token: { data: { id: `bsc_${noLogoAddr}` } },
+                dex: { data: { id: "four-meme" } },
+              },
+            },
           ],
           included: [
             {
@@ -296,6 +309,17 @@ describe("Edge 429 backoff and catalog 24h change enrichment", () => {
                 address: curveAddr,
                 symbol: "CURVE1",
                 name: "Live Four.meme Curve",
+                decimals: 18,
+                image_url: "https://assets.geckoterminal.com/curve1.png",
+              },
+            },
+            {
+              id: `bsc_${noLogoAddr}`,
+              type: "token",
+              attributes: {
+                address: noLogoAddr,
+                symbol: "NOLOGO",
+                name: "Missing Logo Curve",
                 decimals: 18,
                 image_url: null,
               },
@@ -313,6 +337,8 @@ describe("Edge 429 backoff and catalog 24h change enrichment", () => {
     const curve = tokens.find((t) => t.address === curveAddr);
     expect(curve).toBeDefined();
     expect(curve?.venue).toBe("Four.meme");
+    expect(curve?.icon).toBe("https://assets.geckoterminal.com/curve1.png");
     expect(curve?.bondingProgressPct).toBeCloseTo(62.5, 2);
+    expect(tokens.find((t) => t.address === noLogoAddr)).toBeUndefined();
   });
 });

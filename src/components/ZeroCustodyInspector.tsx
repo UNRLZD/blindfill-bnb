@@ -452,29 +452,35 @@ export function ZeroCustodyInspector(props: {
               type="button"
               role="tab"
               aria-selected={rpcMode === "proxy"}
+              aria-label="Proxy RPC"
+              title="Proxy RPC"
               className={`ep-rpc-btn ${rpcMode === "proxy" ? "active" : ""}`}
               onClick={() => handleRpcMode("proxy")}
             >
-              Proxy RPC
+              Proxy
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={rpcMode === "direct"}
+              aria-label="Direct BSC RPC"
+              title="Direct BSC RPC"
               className={`ep-rpc-btn ${rpcMode === "direct" ? "active" : ""}`}
               onClick={() => handleRpcMode("direct")}
             >
-              Direct BSC RPC
+              Direct
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={rpcMode === "nym"}
+              aria-label="Nym Mixnet"
+              title="Nym Mixnet"
               className={`ep-rpc-btn ${rpcMode === "nym" ? "active" : ""}`}
               data-testid="rpc-mode-nym"
               onClick={() => handleRpcMode("nym")}
             >
-              Nym Mixnet
+              Nym
             </button>
           </div>
         </div>

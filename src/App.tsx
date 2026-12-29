@@ -563,6 +563,7 @@ export function App() {
     const t0 = performance.now();
     let latestPos: PositionRecord | null = null;
     let filled = 0;
+    const nymNotice = isNymActive() ? { exitIp: nym.exitIp } : undefined;
     let notice: TradeNotice = {
       kind: "buy",
       phase: "run",
@@ -571,6 +572,7 @@ export function App() {
       token: selectedToken,
       dex: resolveLaunchpad(selectedToken).executionVenue,
       startedAt: t0,
+      nym: nymNotice,
     };
     const say = (next: Partial<TradeNotice>) => {
       notice = { ...notice, ...next };
@@ -689,6 +691,7 @@ export function App() {
 
     const t0 = performance.now();
     const sold = catalog.find((t) => tokenGroupKey(t.chain, t.address) === groupKey);
+    const nymNotice = isNymActive() ? { exitIp: nym.exitIp } : undefined;
     let notice: TradeNotice = {
       kind: "sell",
       phase: "run",
@@ -697,6 +700,7 @@ export function App() {
       token: sold,
       dex: sold ? resolveLaunchpad(sold).executionVenue : "PancakeSwap",
       startedAt: t0,
+      nym: nymNotice,
     };
     const say = (next: Partial<TradeNotice>) => {
       notice = { ...notice, ...next };
@@ -779,7 +783,9 @@ export function App() {
         settlingQuoteIds.length > 0 ||
         (lastFill as { creditStatus?: string } | null)?.creditStatus === "settling";
       const creditLabel = isSettlingCredit
-        ? "Sold — crediting private balance (~2–3 s)"
+        ? nymNotice
+          ? "Sold — crediting private balance (~10–20s via Nym)"
+          : "Sold — crediting private balance (~2–3 s)"
         : hasCreditedUsd
           ? `$${totalCreditedUsd.toFixed(2)} to private cash in ${(elapsed / 1000).toFixed(1)}s`
           : `Settled in ${(elapsed / 1000).toFixed(1)}s`;

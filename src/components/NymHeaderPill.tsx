@@ -245,7 +245,7 @@ export function NymHeaderPill() {
             )}
 
             <p className="nym-pop-scope">
-              Hides your IP on auth, quotes, fills, private cash, and wallet scans. Market charts stay fast on edge.
+              Hides your IP on auth, quotes, fills, private cash, and wallet scans. Adds ~8–15s per fill; market charts stay fast on edge.
             </p>
           </div>
         </section>

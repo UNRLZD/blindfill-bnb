@@ -12,6 +12,7 @@ import {
   validateNymUrl,
 } from "../src/lib/nymTransport";
 import { fetchOffCatalogSpotPrices, waitForSellCreditSettled, type DemoAuthSession } from "../src/api";
+import { nowOf } from "../src/look/TradeToast";
 
 const TEST_SESSION: DemoAuthSession = {
   authMode: "demo_code",
@@ -220,5 +221,25 @@ describe("Fail-closed MixGuard & NymMixTransport", () => {
     });
     await nymGuardedFetch(req, { headers: { "x-new": "1" } });
     expect(mockMixFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("labels Nym-routed trade toast steps honestly while keeping local device steps unchanged", () => {
+    const nym = { exitIp: "5.188.183.174" };
+    // Local wallet derivation & signing do NOT touch the network
+    expect(nowOf({ kind: "buy", step: "", dex: "PancakeSwap", nym })[0]).toBe("Making a new wallet");
+    expect(nowOf({ kind: "buy", step: "solver-quote", dex: "PancakeSwap", nym })[0]).toBe("Signing on this device");
+    expect(nowOf({ kind: "sell", step: "sell-prepare", dex: "Four.meme", nym })[0]).toBe("Signing on this device");
+    // Networked quote & fill steps clearly state Nym routing
+    expect(nowOf({ kind: "buy", step: "derive-w", dex: "PancakeSwap", nym })[0]).toBe("Getting a price via Nym");
+    expect(nowOf({ kind: "buy", step: "local-sign", dex: "PancakeSwap", nym })[0]).toBe(
+      "Sending via Nym · buying on PancakeSwap",
+    );
+    expect(nowOf({ kind: "sell", step: "", dex: "Four.meme", nym })[0]).toBe("Getting a price via Nym");
+    expect(nowOf({ kind: "sell", step: "sell-sign", dex: "Four.meme", nym })[0]).toBe(
+      "Sending via Nym · selling on Four.meme",
+    );
+    // Clearnet default wording stays unchanged
+    expect(nowOf({ kind: "buy", step: "derive-w", dex: "PancakeSwap" })[0]).toBe("Getting a price");
+    expect(nowOf({ kind: "buy", step: "local-sign", dex: "PancakeSwap" })[0]).toBe("Paying and buying on PancakeSwap");
   });
 });

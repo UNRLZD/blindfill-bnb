@@ -29,6 +29,8 @@ export interface TradeNotice {
   readonly receipt?: { readonly address: string; readonly trader: string; readonly url?: string };
   readonly txUrl?: string;
   readonly onProof?: () => void;
+  /** present when this trade is routed over the Nym 3-hop mixnet */
+  readonly nym?: { readonly exitIp?: string | null };
 }
 
 const ID = "trade";
@@ -41,10 +43,20 @@ const NOW: Readonly<Record<string, readonly [string, number]>> = {
 };
 
 /** what is happening now, how far this page's own part is, and whether the solver has it */
-export function nowOf(n: Pick<TradeNotice, "kind" | "step" | "dex">): readonly [string, number, boolean] {
-  const known = NOW[n.step ?? ""];
-  if (n.kind === "sell" && !n.step) return ["Getting a price", 0.08, false];
+export function nowOf(n: Pick<TradeNotice, "kind" | "step" | "dex" | "nym">): readonly [string, number, boolean] {
+  const viaNym = Boolean(n.nym);
+  const step = n.step ?? "";
+  if (n.kind === "sell" && !step) return [viaNym ? "Getting a price via Nym" : "Getting a price", 0.08, false];
+  if (step === "derive-w") return [viaNym ? "Getting a price via Nym" : "Getting a price", 0.2, false];
+  const known = NOW[step];
   if (known) return [known[0], known[1], false];
+  if (viaNym) {
+    return [
+      n.kind === "buy" ? `Sending via Nym · buying on ${n.dex}` : `Sending via Nym · selling on ${n.dex}`,
+      0.44,
+      true,
+    ];
+  }
   return [n.kind === "buy" ? `Paying and buying on ${n.dex}` : `Selling on ${n.dex}`, 0.44, true];
 }
 
@@ -87,6 +99,15 @@ function Receipt({ n }: { n: TradeNotice }) {
             <Redact text={n.step === "replay" ? n.receipt.trader : shortAddr(n.receipt.trader, 6, 4)} hidden={hidden} />
           </dd>
         </div>
+        {n.nym && (
+          <div>
+            <dt>Network</dt>
+            <dd className="tt-nym-val" title={n.nym.exitIp ? `Nym exit ${n.nym.exitIp}` : undefined}>
+              <img src="/logos/nym.svg" alt="" width={13} height={13} aria-hidden="true" />
+              <span>Nym · 3 hops</span>
+            </dd>
+          </div>
+        )}
       </dl>
       {n.onProof && (
         <button
@@ -156,6 +177,12 @@ function TradeToast({ n }: { n: TradeNotice }) {
       <div className="tt-fold" data-open={n.phase === "run" || undefined}>
         <div>
           <div className="tt-line" data-open={open || undefined} style={{ "--done": done } as React.CSSProperties} />
+          {n.phase === "run" && n.nym && (
+            <p className="tt-nym-note" data-testid="trade-toast-nym-note">
+              <img src="/logos/nym.svg" alt="" width={13} height={13} aria-hidden="true" />
+              <span>Nym 3-hop privacy · hides your IP, adds ~8–15s</span>
+            </p>
+          )}
         </div>
       </div>
       <div className="tt-fold" data-open={(n.phase === "done" && Boolean(n.receipt)) || undefined}>

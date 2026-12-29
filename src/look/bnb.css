@@ -831,6 +831,28 @@
   gap: 8px;
 }
 
+/* Trade toast Nym IP-privacy disclosure & receipt badge */
+.tt-nym-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 4px 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #a2a2a6;
+}
+.tt-nym-note img,
+.tt-nym-val img {
+  display: block;
+  flex: none;
+  border-radius: 3px;
+}
+.tt-nym-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 768px) {
   .ep-rpc-toggle {
     max-width: 100%;

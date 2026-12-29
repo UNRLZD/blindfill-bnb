@@ -35,6 +35,7 @@ import {
 } from "../lib/positionGroups.js";
 import { Pane } from "../look/Glass.js";
 import { nowOf } from "../look/TradeToast.js";
+import { useNymState } from "../lib/nymTransport.js";
 import { MainnetBuy } from "../proof/MainnetBuy.js";
 import { DotPrivacyShield } from "./dotArt/ConfidentialDotArt.js";
 import {
@@ -122,6 +123,7 @@ export function VisualFillStepper(props: {
   readonly children?: ReactNode;
   readonly onInspectInPoc: () => void;
 }) {
+  const nym = useNymState();
   const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => {
     if (props.running) setDetailsOpen(false);
@@ -133,7 +135,12 @@ export function VisualFillStepper(props: {
   const isFailed = !idle && !props.running && Boolean(props.error);
   // up to the signature each step is this page's own; past it the solver pays, buys and delivers and answers once
   const [, leg, step] = /^(?:leg(\d+)-)?(.*)$/.exec(props.steps[props.steps.length - 1]?.step ?? "")!;
-  const [now, , inSolver] = nowOf({ kind: props.selling ? "sell" : "buy", step, dex: props.dexLabel });
+  const [now, , inSolver] = nowOf({
+    kind: props.selling ? "sell" : "buy",
+    step,
+    dex: props.dexLabel,
+    nym: nym.status !== "off" ? { exitIp: nym.exitIp } : undefined,
+  });
   const activeHop = step === "" ? 0 : 1;
 
   const failedStage: ErrorStage | undefined = useMemo(() => {

@@ -5,7 +5,7 @@ Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain 
 - **Live app (no login wall):** https://bnb.unrealized.trade
 - **Public Docs:** https://docs.unrealized.trade/blindfill/
 - **Protocol Litepaper (PDF):** https://confidential.unrealized.trade/blindfill-litepaper.pdf
-- **SDK & CLI:** [`@unrlzd/blindfill@0.2.0`](https://www.npmjs.com/package/@unrlzd/blindfill)
+- **SDK & CLI:** [`@unrlzd/blindfill@0.2.4`](https://www.npmjs.com/package/@unrlzd/blindfill)
 - **Live Enclave Attestation:** [Phala Trust Center (`61efc8efa1af05aded750b9ad0f7ca27e4601a3d`)](https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
 - **HackQuest Tracks:** NEAR Intents (\$10K) | Four.meme (\$5K)
 
@@ -76,7 +76,7 @@ Executed live through `https://bnb.unrealized.trade` on BSC mainnet (`chainId: 5
 | --- | --- | --- |
 | **Originality** | Keeps USDC in `intents.far` and fills public BSC DEX swaps from solver float into fresh `W_k` wallets. Zero shielded pools, zero TVL bootstrap, reaches any Four.meme curve or PancakeSwap pool. | [`src/api.ts`](src/api.ts), [`src/components/SdkPreviewTab.tsx`](src/components/SdkPreviewTab.tsx) |
 | **Real-World Fit** | Stops copy-bots and wallet clustering on BNB memecoin launches without forcing traders to pre-fund gas on fresh wallets (`0.00035 BNB` refundable gas dust is bundled atomically). | [`src/mvp/MvpTerminal.tsx`](src/mvp/MvpTerminal.tsx), [`src/components/TrackerComparison.tsx`](src/components/TrackerComparison.tsx) |
-| **Production Readiness** | Live ungated terminal (`https://bnb.unrealized.trade`), live Phala Intel TDX enclave, mainnet Buy -> 100% Sell receipts above, plus `@unrlzd/blindfill@0.2.0` SDK and bottom-right `AI / CLI` dock. | [`src/components/AgentCliDock.tsx`](src/components/AgentCliDock.tsx), [`tests/`](tests/) |
+| **Production Readiness** | Live ungated terminal (`https://bnb.unrealized.trade`), live Phala Intel TDX enclave, mainnet Buy -> 100% Sell receipts above, plus `@unrlzd/blindfill@0.2.4` SDK and bottom-right `AI / CLI` dock. | [`src/components/AgentCliDock.tsx`](src/components/AgentCliDock.tsx), [`tests/`](tests/) |
 
 ### Four.meme (\$5,000)
 
@@ -109,7 +109,7 @@ flowchart LR
 3. **Inspect privacy and hardware attestation (`POC` mode).** Switch top-left to **`POC`**:
    - **`Trade`:** Live `Money Flow` and `What Trackers See` (GMGN, Cielo, Bubblemaps).
    - **`Zero-Custody`:** Live pinned Intel TDX measurements (`MRTD`, `composeHash`, `RTMR3`, `5,010`-byte DCAP quote), Phala Trust Center link, Proxy vs Direct BSC RPC wallet scanner, and offline Recovery Kit export.
-   - **`Architecture & SDK`:** BNB protocol diagram, verified mainnet BscScan receipts, honest threat-model table, 5-line `@unrlzd/blindfill@0.2.0` snippet, and live 1Click BNB rebalance quotes.
+   - **`Architecture & SDK`:** BNB protocol diagram, verified mainnet BscScan receipts, honest threat-model table, 5-line `@unrlzd/blindfill@0.2.4` snippet, and live 1Click BNB rebalance quotes.
 4. **Open the bottom-right `AI / CLI` dock.** Copy a zero-spend `--chain=bnb --dry --json` command or AI-agent prompt to test the enclave directly from a terminal.
 5. **Run a live mainnet buy and 100% sell (optional).** Click **`Login`** top-right and enter a pre-funded judge demo code (`$5` faucet balance, `$5` max per swap). Buy `$1` of a Four.meme token (or use **Stealth Split**), open the BscScan tx showing a fresh `0`-history `W_k` wallet, then sell `100%` back to private USDC.
 
@@ -129,9 +129,9 @@ flowchart LR
 | [`src/proof/`](src/proof/) | `Privacy proof` window (who sees what, an order's path, and the solver's Intel TDX report checked in the browser) and the replay of our published mainnet buy. |
 | [`src/look/`](src/look/) | The glass look: one WebGL layer behind the cards, the trade notice, and the tablet and phone layouts. |
 | [`src/components/ZeroCustodyInspector.tsx`](src/components/ZeroCustodyInspector.tsx) | Live Intel TDX enclave panel, local BIP-44 derivation view, Proxy/Direct BSC RPC wallet scanner, and offline Recovery Kit export. |
-| [`src/components/SdkPreviewTab.tsx`](src/components/SdkPreviewTab.tsx) | `POC -> Architecture & SDK`: BNB protocol diagram, verified mainnet BscScan receipts, threat-model table, `@unrlzd/blindfill@0.2.0` snippet, and live 1Click BNB rebalance quotes. |
+| [`src/components/SdkPreviewTab.tsx`](src/components/SdkPreviewTab.tsx) | `POC -> Architecture & SDK`: BNB protocol diagram, verified mainnet BscScan receipts, threat-model table, `@unrlzd/blindfill@0.2.4` snippet, and live 1Click BNB rebalance quotes. |
 | [`src/components/AgentCliDock.tsx`](src/components/AgentCliDock.tsx) | Sticky bottom-right dock for `--chain=bnb` AI-agent prompts and CLI commands. |
-| [`tests/`](tests/) | 8 Vitest suites (`57` tests): `proxy.test.ts`, `limits.test.ts`, `sell-guard.test.ts`, `attestation.test.ts`, `api.test.ts`, `insights.test.ts`, `launchpad.test.ts`, `ui.test.tsx`. |
+| [`tests/`](tests/) | 11 Vitest suites (`85` tests): `proxy.test.ts`, `limits.test.ts`, `sell-guard.test.ts`, `attestation.test.ts`, `api.test.ts`, `insights.test.ts`, `launchpad.test.ts`, `catalog-and-proxy.test.ts`, `format-error.test.ts`, `session-key.test.ts`, `ui.test.tsx`. |
 | [`WHAT_IS_NEW.md`](WHAT_IS_NEW.md) | Clear split between prior `@unrlzd/blindfill` work and everything built new for BNB Chain and Four.meme. |
 | [`THREAT_MODEL.md`](THREAT_MODEL.md) | Threat actors, trust boundaries, TDX pinning, client guards, and honest residual risks. |
 

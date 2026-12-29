@@ -21,6 +21,22 @@ function shortHex(val: string, head = 14, tail = 10): string {
   return `${val.slice(0, head)}…${val.slice(-tail)}`;
 }
 
+function formatNativeRaw(raw: string, symbol: string): string {
+  try {
+    const units = BigInt(raw);
+    if (units <= 0n) return "0";
+    const decimals = symbol === "NEAR" ? 24 : symbol === "SOL" ? 9 : 18;
+    const base = 10n ** BigInt(decimals);
+    const whole = units / base;
+    const frac = (units % base).toString().padStart(decimals, "0");
+    const shown = frac.slice(0, 6).replace(/0+$/, "");
+    if (whole === 0n && !shown) return "< 0.000001";
+    return shown ? `${whole}.${shown}` : whole.toString();
+  } catch {
+    return raw;
+  }
+}
+
 export function ZeroCustodyInspector(props: {
   readonly session: DemoAuthSession | null;
   readonly lastSignedPayload: string | null;
@@ -435,7 +451,7 @@ export function ZeroCustodyInspector(props: {
                       : scan === null
                         ? "Not scanned"
                         : hit
-                          ? `${hit.nativeBalanceRaw} ${hit.nativeSymbol}`
+                          ? `${formatNativeRaw(hit.nativeBalanceRaw, hit.nativeSymbol)} ${hit.nativeSymbol}`
                           : "Empty"}
                   </span>
                 </li>

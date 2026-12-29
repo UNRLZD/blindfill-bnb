@@ -1,5 +1,7 @@
 # BlindFill BNB
 
+> *There is no single silver-bullet privacy primitive — only composable legos. Real user-facing apps must layer distinct privacy primitives without breaking speed or usability. The winning products of the privacy era will be the ones that combine them seamlessly around what users actually need.*
+
 Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain (`chainId: 56`).
 
 - **Live app (no login wall):** https://bnb.unrealized.trade
@@ -22,11 +24,13 @@ One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps
 | --- | --- |
 | ![Four.meme filter and AI/CLI dock](docs/screenshots/fourmeme-ai-cli.png) | ![Zero-Custody Intel TDX panel](docs/screenshots/zero-custody-tdx.png) |
 
-| Nym 3-Hop Mixnet Live (Header Popover) | Solver IP Redacted in Privacy Proof |
+| Private Trade In-Flight (via 3-Hop Nym Mixnet) | Nym 3-Hop Mixnet Live (Header Popover) |
 | --- | --- |
-| ![Nym 3-hop Mixnet active on bnb.unrealized.trade](docs/screenshots/nym-mixnet-privacy.png) | ![Privacy proof Solver IP redacted via Nym](docs/screenshots/nym-privacy-proof-solver.png) |
+| ![Live private Four.meme buy in-flight over Nym Mixnet](docs/screenshots/trade-in-flight.png) | ![Nym 3-hop Mixnet active on bnb.unrealized.trade](docs/screenshots/nym-mixnet-privacy.png) |
 
-![Architecture: private trading on BNB Chain](docs/screenshots/architecture-sdk.png)
+| Solver IP Redacted in Privacy Proof | Architecture: Private Trading on BNB Chain |
+| --- | --- |
+| ![Privacy proof Solver IP redacted via Nym](docs/screenshots/nym-privacy-proof-solver.png) | ![Architecture: private trading on BNB Chain](docs/screenshots/architecture-sdk.png) |
 
 ## For AI Agents
 

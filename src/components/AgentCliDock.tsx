@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronUp, Copy, Eye, EyeOff, Terminal, X } from "lucide-react";
+import { Check, ChevronUp, Copy, Eye, EyeOff, Shield, ShieldCheck, Terminal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 const BLINDFILL_SDK_VERSION = "latest";
@@ -35,6 +35,7 @@ export interface AgentCliSnippetOptions {
   readonly disposableRootHex?: string;
   readonly isBetaSession?: boolean;
   readonly maskSecrets?: boolean;
+  readonly viaNym?: boolean;
 }
 
 export function buildAgentCliSnippet(opts: AgentCliSnippetOptions): string {
@@ -53,27 +54,35 @@ export function buildAgentCliSnippet(opts: AgentCliSnippetOptions): string {
       ? MASKED_SECRET_VALUE
       : formatCliArg(trimmedRoot || rootFallback);
 
+  const nymCmdPrefix = opts.viaNym
+    ? `npx -y -p @nymproject/mix-fetch@3.1.2 -p @unrlzd/blindfill@0.2.5 blindfill`
+    : `npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION}`;
+  const nymFlag = opts.viaNym ? " --nym" : "";
+  const nymDesc = opts.viaNym
+    ? " over the 3-hop Nym Mixnet (fail-closed, zero clearnet fallback)"
+    : "";
+
   if (opts.target === "agent" && opts.scope === "verify") {
     return [
       "Run:",
-      `npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION} --chain=bnb --code=${displayCode} --dry --json`,
-      "Confirm the sealed Intel TDX enclave quote and live HTTPS certificate match on solver.unrealized.trade, verify a real $1 BNB Chain mainnet quote with $0 spent, and report the output.",
+      `${nymCmdPrefix} --chain=bnb --code=${displayCode}${nymFlag} --dry --json`,
+      `Confirm the sealed Intel TDX enclave quote matches pinned measurements on solver.unrealized.trade${nymDesc}, verify a real $1 BNB Chain mainnet quote with $0 spent, and report the output.`,
     ].join("\n");
   }
 
   if (opts.target === "agent" && opts.scope === "trade") {
     return [
       "Run:",
-      `BLINDFILL_DEMO_ROOT=${displayRoot} npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION} --chain=bnb --code=${displayCode} --json`,
-      "Verify the sealed Intel TDX enclave quote and live HTTPS certificate match on solver.unrealized.trade, run a $1 private BNB Chain (Four.meme / PancakeSwap) buy and reverse sell back to private USDC on this disposable $5 demo session, and share the BscScan explorer links.",
+      `BLINDFILL_DEMO_ROOT=${displayRoot} ${nymCmdPrefix} --chain=bnb --code=${displayCode}${nymFlag} --json`,
+      `Verify the sealed Intel TDX enclave quote matches pinned measurements on solver.unrealized.trade${nymDesc}, run a $1 private BNB Chain (Four.meme / PancakeSwap) buy and reverse sell back to private USDC on this disposable $5 demo session, and share the BscScan explorer links.`,
     ].join("\n");
   }
 
   if (opts.target === "cli" && opts.scope === "verify") {
-    return `npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION} --chain=bnb --code=${displayCode} --dry --json`;
+    return `${nymCmdPrefix} --chain=bnb --code=${displayCode}${nymFlag} --dry --json`;
   }
 
-  return `BLINDFILL_DEMO_ROOT=${displayRoot} npx -y @unrlzd/blindfill@${BLINDFILL_SDK_VERSION} --chain=bnb --code=${displayCode} --json`;
+  return `BLINDFILL_DEMO_ROOT=${displayRoot} ${nymCmdPrefix} --chain=bnb --code=${displayCode}${nymFlag} --json`;
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -113,6 +122,7 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<DockTarget>("agent");
   const [scope, setScope] = useState<DockScope>("verify");
+  const [viaNym, setViaNym] = useState(false);
   const [masked, setMasked] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -178,8 +188,9 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
         disposableRootHex,
         isBetaSession,
         maskSecrets: masked,
+        viaNym,
       }),
-    [target, scope, inviteCode, disposableRootHex, isBetaSession, masked],
+    [target, scope, inviteCode, disposableRootHex, isBetaSession, masked, viaNym],
   );
 
   const rawSnippet = useMemo(
@@ -191,8 +202,9 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
         disposableRootHex,
         isBetaSession,
         maskSecrets: false,
+        viaNym,
       }),
-    [target, scope, inviteCode, disposableRootHex, isBetaSession],
+    [target, scope, inviteCode, disposableRootHex, isBetaSession, viaNym],
   );
 
   const hasMaskTarget = Boolean(
@@ -336,6 +348,25 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
                     );
                   })}
                 </div>
+
+                <button
+                  type="button"
+                  aria-pressed={viaNym}
+                  className={`agent-dock-nym-toggle num ${viaNym ? "active" : ""}`}
+                  data-testid="agent-dock-nym-toggle"
+                  title="Append --nym to route CLI & agent traffic through Nym 3-hop Mixnet"
+                  onClick={() => {
+                    setViaNym((v) => !v);
+                    clearCopied();
+                  }}
+                >
+                  {viaNym ? (
+                    <ShieldCheck size={12} strokeWidth={2.1} aria-hidden="true" />
+                  ) : (
+                    <Shield size={12} strokeWidth={1.9} aria-hidden="true" />
+                  )}
+                  <span>Via Nym Mixnet</span>
+                </button>
               </div>
 
               <div className="agent-dock-codebox">
@@ -376,7 +407,11 @@ export function AgentCliDock({ inviteCode, disposableRootHex, isBetaSession }: A
               </div>
 
               <div className="agent-dock-actions">
-                <p className="agent-dock-caption">{DOCK_FOOTER_CAPTION}</p>
+                <p className="agent-dock-caption">
+                  {viaNym
+                    ? "Routes this CLI's network requests through Nym 3-hop Mixnet (requires @nymproject/mix-fetch)."
+                    : DOCK_FOOTER_CAPTION}
+                </p>
                 <button
                   type="button"
                   className={`agent-dock-copy-btn ${copied ? "is-copied" : ""}`}

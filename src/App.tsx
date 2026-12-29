@@ -43,6 +43,8 @@ import { FlowVisualizer } from "./components/FlowVisualizer.js";
 import { FooterLinks } from "./components/FooterLinks.js";
 import { LoginModal } from "./components/LoginModal.js";
 import { ModeSwitcher, type AppMode } from "./components/ModeSwitcher.js";
+import { NymHeaderPill } from "./components/NymHeaderPill.js";
+import { isNymActive, setNymTradeLocked, useNymState } from "./lib/nymTransport.js";
 import { Logo } from "./look/Logo.js";
 import { GlassHost, Pane } from "./look/Glass.js";
 import { closeTrade, showTrade, type TradeNotice } from "./look/TradeToast.js";
@@ -99,6 +101,7 @@ function loadWatchlist(): Set<string> {
 const FEED_ERROR = "The token list did not load. Trying again in a few seconds.";
 
 export function App() {
+  const nym = useNymState();
   const [session, setSession] = useState<DemoAuthSession | null>(null);
   const [appMode, setAppMode] = useState<AppMode>("mvp");
   const [pocTab, setPocTab] = useState<PocTabId>("trade");
@@ -356,6 +359,7 @@ export function App() {
       settlingWatchAbortRef.current?.abort();
       settlingWatchAbortRef.current = null;
       settlingActiveRef.current = false;
+      setNymTradeLocked(false);
     };
   }, [session]);
 
@@ -470,6 +474,9 @@ export function App() {
   const closeLogin = useCallback(() => setLoginOpen(false), []);
 
   const busy = running || busySellId !== null;
+  useEffect(() => {
+    setNymTradeLocked(busy || settlingActiveRef.current);
+  }, [busy]);
 
   function selectToken(t: CatalogToken) {
     setSelectedToken(t);
@@ -783,6 +790,7 @@ export function App() {
       if (isSettlingCredit || hasCreditedUsd) {
         startedSettlingWatch = true;
         settlingActiveRef.current = true;
+        setNymTradeLocked(true);
         settlingWatchAbortRef.current?.abort();
         const watchCtrl = new AbortController();
         settlingWatchAbortRef.current = watchCtrl;
@@ -805,6 +813,7 @@ export function App() {
               if (moved && !creditedConfirmed) {
                 creditedConfirmed = true;
                 settlingActiveRef.current = false;
+                setNymTradeLocked(false);
                 if (isSettlingCredit) {
                   say({
                     phase: "done",
@@ -842,7 +851,9 @@ export function App() {
           const sseTrack = (async () => {
             if (!isSettlingCredit || trackedQuoteIds.length === 0) return;
             const results = await Promise.all(
-              trackedQuoteIds.map((qid) => waitForSellCreditSettled(session, qid, watchCtrl.signal, 16_000)),
+              trackedQuoteIds.map((qid) =>
+                waitForSellCreditSettled(session, qid, watchCtrl.signal, isNymActive() ? 45_000 : 16_000),
+              ),
             );
             if (!results.every(Boolean) || watchCtrl.signal.aborted || creditedConfirmed) return;
             for (const waitMs of [0, 700, 1_500, 2_800, 4_500]) {
@@ -862,12 +873,14 @@ export function App() {
             if (!watchCtrl.signal.aborted && !creditedConfirmed) {
               await tryRefresh(true);
               settlingActiveRef.current = false;
+              setNymTradeLocked(false);
             }
           })();
 
           await Promise.allSettled([sseTrack, pollTrack]);
           if (settlingWatchAbortRef.current === watchCtrl) {
             settlingActiveRef.current = false;
+            setNymTradeLocked(false);
           }
         })();
       }
@@ -996,6 +1009,8 @@ export function App() {
           trade={{ farAccountId: session?.farAccountId ?? null, farUsdc, positions }}
           attestation={attestation}
           onCheckAgain={checkAttestation}
+          nymActive={nym.status === "ready"}
+          nymExitIp={nym.exitIp}
         />
       )}
 
@@ -1129,6 +1144,7 @@ export function App() {
               <Search size={15} strokeWidth={2} aria-hidden="true" />
             </button>
           )}
+          <NymHeaderPill />
           {session ? (
             <>
               <div className="bal-readout glass num" title="Private cash" data-testid="topbar-usdc-bal">

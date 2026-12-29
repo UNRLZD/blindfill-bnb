@@ -33,6 +33,7 @@ import { validateBnbQuoteOverhead, validateBnbSellSteps } from "./lib/limits.js"
 import type { AuthSession } from "./lib/types.js";
 import { formatUserError, markPaymentSentError } from "./lib/formatError.js";
 import { RateLimitBackoff } from "./lib/backoff.js";
+import { getActiveSolverBaseUrl, isNymActive, isNymReady, privacyFetch, subscribeNymState } from "./lib/nymTransport.js";
 
 export {
   PINNED_TDX_APP_ID,
@@ -53,6 +54,10 @@ export const SOLVER_URL = (rawEnvSolverUrl && rawEnvSolverUrl.length > 0 ? rawEn
   /\/+$/,
   "",
 );
+function activeSolverUrl(): string {
+  return getActiveSolverBaseUrl(SOLVER_URL);
+}
+const NYM_NEAR_RPC_URL = "https://free.rpc.fastnear.com";
 export const FAR_USDC = "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
 
 export interface DemoAuthSession {
@@ -512,8 +517,9 @@ export function normalizeSettlementHealth(raw: unknown): SettlementHealth | null
  * Strictly fail-open: returns null on any network, HTTP, or parse failure.
  */
 export async function fetchSettlementHealth(signal?: AbortSignal): Promise<SettlementHealth | null> {
+  if (isNymActive() && !isNymReady()) return null;
   try {
-    const r = await fetch(`${SOLVER_URL}/healthz`, { signal });
+    const r = await privacyFetch(`${activeSolverUrl()}/healthz`, { signal });
     if (!r.ok) return null;
     const j = (await r.json()) as { settlementHealth?: unknown };
     return normalizeSettlementHealth(j?.settlementHealth);
@@ -901,7 +907,7 @@ export async function loginInvite(inviteCode: string, recoveryKeyOrJson?: string
   const localSeed = hasRecovery
     ? await deriveImportedBrowserDemoSeed(trimmed, recoveryKeyOrJson!)
     : await getOrCreateBrowserDemoSeed(trimmed);
-  const r = await fetch(`${SOLVER_URL}/v1/demo/login`, {
+  const r = await privacyFetch(`${activeSolverUrl()}/v1/demo/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -950,7 +956,7 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
   const resolvedRootHex = candidateRoot || generateLocalRootHex();
   const far = deriveFarAccount(hexToBytes(resolvedRootHex));
 
-  const chRes = await fetch(`${SOLVER_URL}/v1/beta/challenge`, {
+  const chRes = await privacyFetch(`${activeSolverUrl()}/v1/beta/challenge`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -998,7 +1004,7 @@ export async function loginBetaInvite(inviteCode: string, rootHex?: string): Pro
   }
 
   const signed = far.signRawPayload(ch.challenge.trim());
-  const verRes = await fetch(`${SOLVER_URL}/v1/beta/verify`, {
+  const verRes = await privacyFetch(`${activeSolverUrl()}/v1/beta/verify`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -1135,13 +1141,14 @@ export async function fetchOffCatalogSpotPrices(
   if (uniqueAddrs.length === 0) return {};
 
   const out: Record<string, number> = {};
+  const spotBase = isNymActive() ? "https://bnb.unrealized.trade/api" : SOLVER_URL;
   for (let i = 0; i < uniqueAddrs.length; i += SPOT_CHUNK_SIZE) {
     if (signal?.aborted || apiBackoff.isBlocked("spot")) break;
     const chunk = uniqueAddrs.slice(i, i + SPOT_CHUNK_SIZE);
-    const url = `${SOLVER_URL}/bsc-spot?addresses=${chunk.map((a) => encodeURIComponent(a)).join(",")}`;
-    const timed = createTimedFetchSignal(signal, SPOT_TIMEOUT_MS);
+    const url = `${spotBase}/bsc-spot?addresses=${chunk.map((a) => encodeURIComponent(a)).join(",")}`;
+    const timed = createTimedFetchSignal(signal, isNymActive() ? 20_000 : SPOT_TIMEOUT_MS);
     try {
-      const r = await fetch(url, { signal: timed.signal });
+      const r = await privacyFetch(url, { signal: timed.signal });
       if (r.status === 429) {
         apiBackoff.recordRateLimit("spot", r.headers.get("retry-after"));
         break;
@@ -1232,13 +1239,13 @@ export function evaluateLiveAttestation(
 }
 
 export async function fetchAttestation(): Promise<AttestationReport> {
-  const r = await fetch(`${SOLVER_URL}/v1/attestation`);
+  const r = await privacyFetch(`${activeSolverUrl()}/v1/attestation`);
   if (!r.ok) throw new Error(`Attestation HTTP ${r.status}`);
   return (await r.json()) as AttestationReport;
 }
 
 export async function fetchRebalanceQuotes(): Promise<RebalanceRoute[]> {
-  const r = await fetch(`${SOLVER_URL}/v1/rebalance-quotes`);
+  const r = await privacyFetch(`${activeSolverUrl()}/v1/rebalance-quotes`);
   if (!r.ok) throw new Error(`Rebalance quotes HTTP ${r.status}`);
   const j = (await r.json()) as { routes: RebalanceRoute[] };
   return (j.routes ?? []).filter((route) => {
@@ -1251,8 +1258,10 @@ export async function readFarUsdcBalance(session: DemoAuthSession): Promise<numb
   const root = hexToBytes(session.disposableRootHex);
   const far = deriveFarAccount(root);
   const rail = new ConfidentialIntentsRail({
-    baseUrl: `${SOLVER_URL}/v1/rail`,
+    baseUrl: `${activeSolverUrl()}/v1/rail`,
+    nearRpcUrl: NYM_NEAR_RPC_URL,
     headers: sessionAuthHeaders(session),
+    fetchFn: privacyFetch,
   });
   await rail.authenticate(far.account, (p) => far.signRawPayload(p));
   const bals = await rail.getPrivateBalance(far.account);
@@ -1260,22 +1269,99 @@ export async function readFarUsdcBalance(session: DemoAuthSession): Promise<numb
   return Number(hit?.available ?? 0) / 1_000_000;
 }
 
-/** Subscribes to `/v1/fills/:quoteId/events` SSE and resolves `true` as soon as `CREDIT_SETTLED` arrives. */
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
+/**
+ * Watches fill settlement status until `CREDIT_SETTLED` arrives.
+ * - Nym OFF: low-latency SSE `/v1/fills/:quoteId/events`.
+ * - Nym ON:  non-streaming `GET /v1/fills/:quoteId` polling over `mixFetch`
+ *            (never opens a clearnet SSE socket!).
+ */
 export async function waitForSellCreditSettled(
   session: DemoAuthSession,
   quoteId: string,
   signal?: AbortSignal,
-  timeoutMs = 16_000,
+  timeoutMs?: number,
 ): Promise<boolean> {
   if (!quoteId) return false;
+  const nymMode = isNymActive();
+  const effectiveTimeoutMs = timeoutMs ?? (nymMode ? 45_000 : 16_000);
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
   if (signal) {
     if (signal.aborted) return false;
     signal.addEventListener("abort", onAbort, { once: true });
   }
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), effectiveTimeoutMs);
+  if (nymMode) {
+    try {
+      const url = `${activeSolverUrl()}/v1/fills/${encodeURIComponent(quoteId)}`;
+      const deadline = Date.now() + effectiveTimeoutMs;
+      while (!ctrl.signal.aborted && Date.now() < deadline) {
+        try {
+          const r = await privacyFetch(url, {
+            method: "GET",
+            headers: sessionAuthHeaders(session),
+            signal: ctrl.signal,
+          });
+          if (r.ok) {
+            const snap = (await r.json()) as {
+              state?: string;
+              fill?: { creditStatus?: string };
+              events?: Array<{ state?: string; fill?: { creditStatus?: string } }>;
+            };
+            if (snap.state === "CREDIT_SETTLED") return true;
+            if (snap.state === "FILLED" && snap.fill?.creditStatus === "settled") return true;
+            if (
+              Array.isArray(snap.events) &&
+              snap.events.some(
+                (ev) =>
+                  ev.state === "CREDIT_SETTLED" ||
+                  (ev.state === "FILLED" && ev.fill?.creditStatus === "settled"),
+              )
+            ) {
+              return true;
+            }
+            if (snap.state === "FAILED" || snap.state === "CANCELLED" || snap.state === "EXPIRED") {
+              return false;
+            }
+          }
+        } catch {
+          if (ctrl.signal.aborted) return false;
+        }
+        await sleepAbortable(3_500, ctrl.signal);
+      }
+      return false;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      ctrl.abort();
+    }
+  }
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let switchedToNym = false;
+  const unsubNym = subscribeNymState(() => {
+    if (isNymActive()) {
+      switchedToNym = true;
+      ctrl.abort();
+    }
+  });
   try {
     const r = await fetch(`${SOLVER_URL}/v1/fills/${encodeURIComponent(quoteId)}/events`, {
       method: "GET",
@@ -1312,6 +1398,7 @@ export async function waitForSellCreditSettled(
   } catch {
     return false;
   } finally {
+    unsubNym();
     clearTimeout(timer);
     if (signal) signal.removeEventListener("abort", onAbort);
     ctrl.abort();
@@ -1321,6 +1408,9 @@ export async function waitForSellCreditSettled(
     try {
       reader?.releaseLock();
     } catch {}
+    if (switchedToNym && !signal?.aborted) {
+      return waitForSellCreditSettled(session, quoteId, signal, 45_000);
+    }
   }
 }
 
@@ -1333,7 +1423,7 @@ export function _resetPrewarmedWalletsForTest(): void {
 
 /** Warms the keep-alive HTTPS connection to the Solver on mount (saves ~700 ms cold TLS on first Buy). */
 export function prewarmSolverConnection(): void {
-  if (typeof fetch !== "function") return;
+  if (isNymActive() || typeof fetch !== "function") return;
   void fetch(`${SOLVER_URL}/healthz`, { method: "GET", cache: "no-store", signal: AbortSignal.timeout(4_000) }).catch(
     () => {},
   );
@@ -1341,12 +1431,12 @@ export function prewarmSolverConnection(): void {
 
 async function isBnbWalletEmpty(address: string): Promise<boolean | null> {
   try {
-    const rpcUrl = `${SOLVER_URL}/v1/rpc-proxy/bnb`;
-    const balRes = await fetch(rpcUrl, {
+    const rpcUrl = `${activeSolverUrl()}/v1/rpc-proxy/bnb`;
+    const balRes = await privacyFetch(rpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [address, "latest"] }),
-      signal: AbortSignal.timeout(3_500),
+      signal: AbortSignal.timeout(isNymActive() ? 20_000 : 3_500),
     });
     if (!balRes.ok) return null;
     const balJson = (await balRes.json()) as { result?: string };
@@ -1397,7 +1487,11 @@ async function getIndependentBnbSpotUsd(address: string, fallbackPriceUsd: numbe
     return cached.priceUsd;
   }
   try {
-    const spots = await fetchOffCatalogSpotPrices([{ chain: "bnb", address }], AbortSignal.timeout(2_500));
+    // Routes through privacyFetch -> Nym Mixnet when active (zero clearnet token leak)
+    const spots = await fetchOffCatalogSpotPrices(
+      [{ chain: "bnb", address }],
+      AbortSignal.timeout(isNymActive() ? 20_000 : 2_500),
+    );
     const independent = spots[`bnb:${key}`];
     if (typeof independent === "number" && Number.isFinite(independent) && independent > 0) {
       independentBnbSpotCache.set(key, { priceUsd: independent, fetchedAtMs: Date.now() });
@@ -1419,10 +1513,10 @@ function createBlindFillClient(
     for (const [k, v] of Object.entries(authHeaders)) {
       merged.set(k, v);
     }
-    return fetch(input, { ...init, headers: merged });
+    return privacyFetch(input, { ...init, headers: merged });
   };
   return new BlindFillClient({
-    solverUrl: SOLVER_URL,
+    solverUrl: activeSolverUrl(),
     demoToken: session.authMode === "beta_invite" ? undefined : session.sessionToken,
     fetchFn: authedFetch,
     maxPriceDeviationBps: 1_500,
@@ -1497,8 +1591,10 @@ export async function executePrivateBuy(params: {
     })();
   }
   const rail = new ConfidentialIntentsRail({
-    baseUrl: `${SOLVER_URL}/v1/rail`,
+    baseUrl: `${activeSolverUrl()}/v1/rail`,
+    nearRpcUrl: NYM_NEAR_RPC_URL,
     headers: sessionAuthHeaders(session),
+    fetchFn: privacyFetch,
   });
   const client = createBlindFillClient(session, token);
 

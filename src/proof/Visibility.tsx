@@ -25,25 +25,27 @@ const FIELDS: readonly (readonly [Field, string])[] = [
 ];
 const ONCHAIN: readonly Field[] = ["token", "amount", "wallet", "time"];
 
-const PARTIES: readonly { name: string; sees: readonly Field[]; note: string }[] = [
-  { name: "You", sees: FIELDS.map(([f]) => f), note: "The complete record, held on this device." },
-  { name: "Public blockchain", sees: ONCHAIN, note: "The solver buys the token and sends it to an address with no history." },
-  {
-    name: "Solver",
-    sees: FIELDS.map(([f]) => f),
-    note: "Runs the trade, and a wallet scan, in its sealed enclave. It keeps no lasting record linking you to the address.",
-  },
-  {
-    name: "NEAR Intents",
-    sees: ["trader", "cash", "amount", "time"],
-    note: "Its private shard, its screening and the 1Click relay see the payment, not the token or the address.",
-  },
-  {
-    name: "Public nodes",
-    sees: [...ONCHAIN, "others"],
-    note: "They answer the solver. A wallet scan gives them your addresses, not your IP.",
-  },
-];
+export function buildParties(nymActive: boolean, nymExitIp: string | null | undefined): readonly { name: string; sees: readonly Field[]; note: string }[] {
+  const allFields = FIELDS.map(([f]) => f);
+  const solverSees = nymActive ? allFields.filter((f) => f !== "ip") : allFields;
+  const solverNote = nymActive
+    ? `Runs the trade in its sealed enclave. Requests sent while Nym 3-hop mixnet is active hide your IP${nymExitIp ? ` (Exit ${nymExitIp})` : ""}.`
+    : "Runs the trade, and a wallet scan, in its sealed enclave. Turn on Nym Mixnet in the header to hide your IP from the solver too.";
+  const publicNodesNote = nymActive
+    ? "They answer the Nym exit gateway or solver. Neither sees your real IP."
+    : "They answer the solver. A wallet scan gives them your addresses, not your IP.";
+  return [
+    { name: "You", sees: allFields, note: "The complete record, held on this device." },
+    { name: "Public blockchain", sees: ONCHAIN, note: "The solver buys the token and sends it to an address with no history." },
+    { name: "Solver", sees: solverSees, note: solverNote },
+    {
+      name: "NEAR Intents",
+      sees: ["trader", "cash", "amount", "time"],
+      note: "Its private shard, its screening and the 1Click relay see the payment, not the token or the address.",
+    },
+    { name: "Public nodes", sees: [...ONCHAIN, "others"], note: publicNodesNote },
+  ];
+}
 
 export interface ProofTrade {
   /** nobody is signed in: null, and the window shows an example */
@@ -87,7 +89,15 @@ function valuesOf(t: ProofTrade): { real: PositionRecord | null; url: string; va
   };
 }
 
-export function Visibility({ trade }: { trade: ProofTrade }) {
+export function Visibility({
+  trade,
+  nymActive = false,
+  nymExitIp = null,
+}: {
+  trade: ProofTrade;
+  nymActive?: boolean;
+  nymExitIp?: string | null;
+}) {
   const [picked, setPicked] = useState<number | null>(null);
   const [at, setAt] = useState(0);
   // it opens on your own record and turns to the public's by itself, unless one was picked
@@ -96,13 +106,14 @@ export function Visibility({ trade }: { trade: ProofTrade }) {
     const id = setTimeout(() => setAt(1), 1100);
     return () => clearTimeout(id);
   }, [picked]);
-  const party = PARTIES[at]!;
+  const parties = buildParties(nymActive, nymExitIp);
+  const party = parties[at]!;
   const { real, url, values } = valuesOf(trade);
 
   return (
     <div className="proof-seen">
       <div className="proof-parties" role="radiogroup" aria-label="View the trade as">
-        {PARTIES.map((p, i) => (
+        {parties.map((p, i) => (
           <button
             key={p.name}
             type="button"

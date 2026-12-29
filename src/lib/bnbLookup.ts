@@ -3,6 +3,7 @@
  */
 import { FOURMEME_HELPER_3 } from "./constants.js";
 import { isValidEvmAddress } from "./format.js";
+import { getActiveSolverBaseUrl, isNymActive, privacyFetch } from "./nymTransport.js";
 import type { BnbToken } from "./types.js";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -120,9 +121,9 @@ function decodeFourMemeTokenInfo(rawHex: string | null): {
 }
 
 async function ethCallBsc(to: string, data: string, callerSignal?: AbortSignal): Promise<string | null> {
-  const timed = createTimedSignal(callerSignal, BSC_RPC_TIMEOUT_MS);
+  const timed = createTimedSignal(callerSignal, isNymActive() ? 20_000 : BSC_RPC_TIMEOUT_MS);
   try {
-    const r = await fetch(`${SOLVER_API_BASE}/v1/rpc-proxy/bnb`, {
+    const r = await privacyFetch(`${getActiveSolverBaseUrl(SOLVER_API_BASE)}/v1/rpc-proxy/bnb`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

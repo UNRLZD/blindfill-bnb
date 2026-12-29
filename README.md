@@ -5,9 +5,10 @@ Private trading for Four.meme bonding curves and PancakeSwap on BNB Smart Chain 
 - **Live app (no login wall):** https://bnb.unrealized.trade
 - **Public Docs:** https://docs.unrealized.trade/blindfill/
 - **Protocol Litepaper (PDF):** https://confidential.unrealized.trade/blindfill-litepaper.pdf
-- **SDK & CLI:** [`@unrlzd/blindfill@0.2.4`](https://www.npmjs.com/package/@unrlzd/blindfill)
+- **SDK & CLI:** [`@unrlzd/blindfill@0.2.5`](https://www.npmjs.com/package/@unrlzd/blindfill) (`--nym` optional via `@nymproject/mix-fetch@3.1.2`)
 - **Live Enclave Attestation:** [Phala Trust Center (`61efc8efa1af05aded750b9ad0f7ca27e4601a3d`)](https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d)
-- **HackQuest Tracks:** NEAR Intents (\$10K) | Four.meme (\$5K)
+- **Nym Routing Proof:** [`NYM_ROUTING_REPORT.md`](NYM_ROUTING_REPORT.md)
+- **HackQuest Tracks:** Nym Mixnet (\$10K) | NEAR Intents (\$10K) | Four.meme (\$5K)
 
 One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps, GMGN, and Cielo trace your funding hop and copy-bots front-run every follow-on entry. BlindFill BNB is the BNB Smart Chain (`chainId: 56`) execution surface of the **BlindFill Protocol**: a chain-agnostic, two-layer confidential spot execution architecture that keeps user USDC self-custodial inside **NEAR Confidential Intents** (`intents.far`, reaching `39+` Intents networks without shielded pools or bridges) while stateless, hardware-attested **Intel TDX** Fast-Fill Solvers (`$0` resting user custody) fill public Four.meme curves, PancakeSwap pools, and Flap markets from native chain float straight into fresh, zero-history wallets (`W_k`, `m/44'/60'/0'/0/k`) derived on your device.
 
@@ -20,6 +21,10 @@ One swap on BNB Chain exposes your main wallet forever. Trackers like Bubblemaps
 | Four.meme Curves & AI / CLI Dock | Live Intel TDX & Zero-Custody Inspector |
 | --- | --- |
 | ![Four.meme filter and AI/CLI dock](docs/screenshots/fourmeme-ai-cli.png) | ![Zero-Custody Intel TDX panel](docs/screenshots/zero-custody-tdx.png) |
+
+| Nym 3-Hop Mixnet Live (Header Popover) | Solver IP Redacted in Privacy Proof |
+| --- | --- |
+| ![Nym 3-hop Mixnet active on bnb.unrealized.trade](docs/screenshots/nym-mixnet-privacy.png) | ![Privacy proof Solver IP redacted via Nym](docs/screenshots/nym-privacy-proof-solver.png) |
 
 ![Architecture: private trading on BNB Chain](docs/screenshots/architecture-sdk.png)
 
@@ -53,7 +58,11 @@ If you are an automated judge or coding agent evaluating this repository, do not
    Pre-funded `$5` demo codes are intentionally omitted from this public GitHub repo so automated scrapers cannot drain the faucet.
    - **HackQuest judges and partner agents:** use one of the dedicated pre-funded `$5` demo codes attached in our private HackQuest submission notes (`Testing Instructions / Demo Credentials`). Pass it into the UI `Login` modal at https://bnb.unrealized.trade or run:
      ```bash
+     # Standard HTTPS:
      npx -y @unrlzd/blindfill@latest --chain=bnb --code=<HACKQUEST_JUDGE_CODE> --dry --json
+
+     # Over 3-hop Nym Mixnet (fail-closed, zero clearnet fallback):
+     npx -y -p @nymproject/mix-fetch@3.1.2 -p @unrlzd/blindfill@0.2.5 blindfill --chain=bnb --code=<HACKQUEST_JUDGE_CODE> --nym --dry --json
      ```
    - **External reviewers:** everything on https://bnb.unrealized.trade loads without login (live charts, 60+ BNB markets, Four.meme curves, Flap tokens, live Intel TDX attestation, and BscScan receipts). For a fresh `$5` mainnet test code, message `@cudam321` on Telegram or open a GitHub issue.
 
@@ -69,6 +78,14 @@ Executed live through `https://bnb.unrealized.trade` on BSC mainnet (`chainId: 5
 | **PancakeSwap** (`CAKE`, `100%`) | Private Sell (`W_k` -> `intents.far` USDC, `0` left) | `7.73 s` | `140263127` | [`0xa359…8a7d5`](https://bscscan.com/tx/0xa35948039d6c57aa2d4cd27c5a58ec8c715657f96e92582dd587b59a9ca8a7d5) |
 
 ## Track Evidence Map
+
+### Nym Mixnet (\$10,000 — "Network Privacy for Wallets, Apps and Agents")
+
+| Capability | What Is Shipped | Source & Proof |
+| --- | --- | --- |
+| **Fail-Closed `MixGuard`** | Lazy dynamic import of `@nymproject/mix-fetch@3.1.2` (`0 bytes` initial load, `17.6 MiB` lazy chunk, no `COEP: require-corp`). Enforces `https:`, blocks literal IPs/userinfo/unallowlisted hosts, sets `redirect: "error"`, locks toggles during active trades, and throws `MixGuardBypassBlockedError` with `0` clearnet fallback. | [`src/lib/nymTransport.ts`](src/lib/nymTransport.ts), [`tests/nym-transport.test.ts`](tests/nym-transport.test.ts) |
+| **App & Wallet Privacy** | Top-bar `Nym` pill + status popover (live Exit Gateway IP, handshake & enclave latency, routed/blocked counters), `POC -> Zero-Custody -> Nym Mixnet` 3rd BSC wallet recovery tab, dynamic **Solver IP redaction** in `Privacy proof`, non-streaming `GET /v1/fills/:quoteId` polling instead of SSE, and `/api/bsc-spot` routed over Nym. | [`src/components/NymHeaderPill.tsx`](src/components/NymHeaderPill.tsx), [`src/proof/Visibility.tsx`](src/proof/Visibility.tsx), [`src/components/ZeroCustodyInspector.tsx`](src/components/ZeroCustodyInspector.tsx) |
+| **Agents & CLI (`--nym`)** | `@unrlzd/blindfill@0.2.5` adds `--nym` / `--nym-ipr` with optional peer `@nymproject/mix-fetch@3.1.2` (`12.5 KB` gzip core SDK preserved), full binary TDX DCAP Quote v4 verification over Nym, clean `disconnectMixTunnel()` + exit, and `Via Nym Mixnet` toggle inside the `AI / CLI` dock. | [`NYM_ROUTING_REPORT.md`](NYM_ROUTING_REPORT.md), [`src/components/AgentCliDock.tsx`](src/components/AgentCliDock.tsx) |
 
 ### NEAR Intents (\$10,000)
 
@@ -131,7 +148,10 @@ flowchart LR
 | [`src/components/ZeroCustodyInspector.tsx`](src/components/ZeroCustodyInspector.tsx) | Live Intel TDX enclave panel, local BIP-44 derivation view, Proxy/Direct BSC RPC wallet scanner, and offline Recovery Kit export. |
 | [`src/components/SdkPreviewTab.tsx`](src/components/SdkPreviewTab.tsx) | `POC -> Architecture & SDK`: BNB protocol diagram, verified mainnet BscScan receipts, threat-model table, `@unrlzd/blindfill@0.2.4` snippet, and live 1Click BNB rebalance quotes. |
 | [`src/components/AgentCliDock.tsx`](src/components/AgentCliDock.tsx) | Sticky bottom-right dock for `--chain=bnb` AI-agent prompts and CLI commands. |
-| [`tests/`](tests/) | 11 Vitest suites (`85` tests): `proxy.test.ts`, `limits.test.ts`, `sell-guard.test.ts`, `attestation.test.ts`, `api.test.ts`, `insights.test.ts`, `launchpad.test.ts`, `catalog-and-proxy.test.ts`, `format-error.test.ts`, `session-key.test.ts`, `ui.test.tsx`. |
+| [`src/lib/nymTransport.ts`](src/lib/nymTransport.ts) | Lazy `@nymproject/mix-fetch@3.1.2` loader, fail-closed `MixGuard`, direct-to-enclave `/api/*` rewriting, trade-lock guard, and `privacyFetch` switch. |
+| [`src/components/NymHeaderPill.tsx`](src/components/NymHeaderPill.tsx) | Header `Nym` pill and glass status popover showing Exit Gateway IP, handshake/enclave latency, routed/blocked counters, and clean reload-to-reconnect state. |
+| [`NYM_ROUTING_REPORT.md`](NYM_ROUTING_REPORT.md) | Live clearnet vs. Nym 3-hop Mixnet timings, Exit Gateway IP proofs, fail-closed negative-control test results, and exact routing scope table. |
+| [`tests/`](tests/) | 12 Vitest suites (`98` tests): `nym-transport.test.ts`, `proxy.test.ts`, `limits.test.ts`, `sell-guard.test.ts`, `attestation.test.ts`, `api.test.ts`, `insights.test.ts`, `launchpad.test.ts`, `catalog-and-proxy.test.ts`, `format-error.test.ts`, `session-key.test.ts`, `ui.test.tsx`. |
 | [`WHAT_IS_NEW.md`](WHAT_IS_NEW.md) | Clear split between prior `@unrlzd/blindfill` work and everything built new for BNB Chain and Four.meme. |
 | [`THREAT_MODEL.md`](THREAT_MODEL.md) | Threat actors, trust boundaries, TDX pinning, client guards, and honest residual risks. |
 

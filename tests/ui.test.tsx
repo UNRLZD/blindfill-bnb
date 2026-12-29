@@ -11,6 +11,7 @@ import {
 import { AgentCliDock, buildAgentCliSnippet } from "../src/components/AgentCliDock";
 import { LoginModal } from "../src/components/LoginModal";
 import { ModeSwitcher, MODE_DESCRIPTIONS } from "../src/components/ModeSwitcher";
+import { NymHeaderPill } from "../src/components/NymHeaderPill";
 import { SdkPreviewTab } from "../src/components/SdkPreviewTab";
 import { TokenAvatar, VenueStatus } from "../src/components/TokenIdentity";
 import { TokenPickerSheet } from "../src/mvp/TokenPickerSheet";
@@ -136,6 +137,31 @@ describe("UNRLZD BlindFill BNB UI", () => {
     });
     expect(betaTrade).toContain("YOUR_BETA_ROOT_HEX");
     expect(betaTrade).not.toContain("99".repeat(32));
+
+    const cliNymVerify = buildAgentCliSnippet({
+      target: "cli",
+      scope: "verify",
+      inviteCode: "BNB-JUDGE-01",
+      viaNym: true,
+    });
+    expect(cliNymVerify).toContain("--nym");
+    expect(cliNymVerify).toContain("--dry --json");
+
+    const agentNymTrade = buildAgentCliSnippet({
+      target: "agent",
+      scope: "trade",
+      inviteCode: "BNB-JUDGE-01",
+      disposableRootHex: "11".repeat(32),
+      viaNym: true,
+    });
+    expect(agentNymTrade).toContain("--nym");
+    expect(agentNymTrade).toContain("Nym Mixnet");
+  });
+
+  it("renders NymHeaderPill cleanly in default off state", () => {
+    const html = renderToStaticMarkup(<NymHeaderPill />);
+    expect(html).toContain("Nym");
+    expect(html).toContain('data-testid="nym-header-pill"');
   });
 
   it("renders TokenFeedRail with 3 BNB venue tabs, Four.meme curve progress, emoji 🛡️, logo proxy, and Read-only tag", () => {
@@ -193,6 +219,7 @@ describe("UNRLZD BlindFill BNB UI", () => {
     expect(html).toContain("Backup .json");
     expect(html).toContain("Proxy RPC");
     expect(html).toContain("Direct BSC RPC");
+    expect(html).toContain("Nym Mixnet");
     expect(html).toContain("RTMR3");
     expect(html).toContain("5,010 bytes");
     expect(html).toContain("https://trust.phala.com/app/61efc8efa1af05aded750b9ad0f7ca27e4601a3d");
@@ -369,6 +396,29 @@ describe("the published mainnet buy, for a visitor without a code", () => {
     expect(html).toContain("Our mainnet buy");
     expect(html).toContain(MAINNET_BUY.symbol);
     expect(html).not.toContain("Latest trade");
+  });
+
+  it("redacts Solver IP address when Nym Mixnet is active", async () => {
+    const React = await import("react");
+    // Render with Nym off vs Nym on and assert Nym disclosure appears in Solver copy
+    const htmlNymOn = renderToStaticMarkup(
+      React.createElement(Visibility, {
+        trade: { farAccountId: null, farUsdc: null, positions: [] },
+        nymActive: true,
+        nymExitIp: "217.118.194.67",
+      }),
+    );
+    expect(htmlNymOn).toContain("Solver");
+    expect(htmlNymOn).toContain("IP address");
+
+    // Direct source check via component output on Solver tab isn't clickable in SSR,
+    // so assert the component builds Solver copy when toggled or test buildParties:
+    const { buildParties } = await import("../src/proof/Visibility");
+    const offSolver = buildParties(false, null).find((p) => p.name === "Solver")!;
+    const onSolver = buildParties(true, "217.118.194.67").find((p) => p.name === "Solver")!;
+    expect(offSolver.sees).toContain("ip");
+    expect(onSolver.sees).not.toContain("ip");
+    expect(onSolver.note).toContain("217.118.194.67");
   });
 });
 

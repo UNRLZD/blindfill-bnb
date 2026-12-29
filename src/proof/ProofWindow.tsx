@@ -181,6 +181,8 @@ export function ProofWindow(props: {
   readonly trade: ProofTrade;
   readonly attestation: AttestationReport | null;
   readonly onCheckAgain: () => Promise<void>;
+  readonly nymActive?: boolean;
+  readonly nymExitIp?: string | null;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const close = useRef(props.onClose);
@@ -235,7 +237,7 @@ export function ProofWindow(props: {
         </header>
         <div className="proof-stage" key={props.view}>
           {props.view === "visibility" ? (
-            <Visibility trade={props.trade} />
+            <Visibility trade={props.trade} nymActive={props.nymActive} nymExitIp={props.nymExitIp} />
           ) : props.view === "execution" ? (
             <Execution />
           ) : (

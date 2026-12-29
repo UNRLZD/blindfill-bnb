@@ -11,6 +11,7 @@ import {
 import { evaluateLiveAttestation, hexToBytes, SOLVER_URL, toAuthSession, type DemoAuthSession } from "../api.js";
 import { useVerifiedAttestation } from "../lib/useVerifiedAttestation.js";
 import { BSC_PUBLIC_RPCS } from "../lib/constants.js";
+import { connectNymMixnet, isNymActive, isNymReady, nymGuardedFetch, privacyFetch, useNymState } from "../lib/nymTransport.js";
 import { buildRecoveryKitJson, loadUseDirectRpc, saveUseDirectRpc } from "../lib/storage.js";
 import { Pane } from "../look/Glass.js";
 import { DotLinkBreaker } from "./UnrlzdDotArt.js";
@@ -37,6 +38,8 @@ function formatNativeRaw(raw: string, symbol: string): string {
   }
 }
 
+type RpcScanMode = "proxy" | "direct" | "nym";
+
 export function ZeroCustodyInspector(props: {
   readonly session: DemoAuthSession | null;
   readonly lastSignedPayload: string | null;
@@ -45,10 +48,15 @@ export function ZeroCustodyInspector(props: {
   readonly attestationDown?: boolean;
   readonly onRequestLogin?: () => void;
 }) {
+  const nym = useNymState();
   const [scan, setScan] = useState<SovereignScanReport | null>(null);
+  const [scanExitIp, setScanExitIp] = useState<string | null>(null);
+  const [scanUsedNym, setScanUsedNym] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [useDirectRpc, setUseDirectRpc] = useState<boolean>(() => loadUseDirectRpc());
+  const [rpcMode, setRpcMode] = useState<RpcScanMode>(() =>
+    isNymActive() ? "nym" : loadUseDirectRpc() ? "direct" : "proxy",
+  );
   const [showRaw, setShowRaw] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -66,9 +74,12 @@ export function ZeroCustodyInspector(props: {
     }).catch(() => {});
   }
 
-  function handleRpcMode(direct: boolean) {
-    setUseDirectRpc(direct);
-    saveUseDirectRpc(direct);
+  function handleRpcMode(mode: RpcScanMode) {
+    setRpcMode(mode);
+    setScanError(null);
+    if (mode === "proxy" || mode === "direct") {
+      saveUseDirectRpc(mode === "direct");
+    }
   }
 
   function exportRecoveryKit() {
@@ -92,13 +103,30 @@ export function ZeroCustodyInspector(props: {
     }
     setScanning(true);
     setScanError(null);
+    setScanUsedNym(false);
+    setScanExitIp(null);
     // the scan counts a wallet that got no answer as empty: note that, to say so
     let failed = false;
     try {
+      let exitIpForScan: string | null = nym.exitIp;
+      if (rpcMode === "nym") {
+        if (!isNymReady()) {
+          const connected = await connectNymMixnet();
+          exitIpForScan = connected.exitIp;
+        }
+      }
+      const useNymTransport = rpcMode === "nym" || isNymActive();
+      const targetRpcUrl =
+        rpcMode === "direct"
+          ? BSC_PUBLIC_RPCS[0]
+          : rpcMode === "nym"
+            ? BSC_PUBLIC_RPCS[0]
+            : `${SOLVER_URL}/v1/rpc-proxy/bnb`;
+      const activeFetch = useNymTransport ? nymGuardedFetch : privacyFetch;
       const report = await scanDerivedWallets(root, {
         fetchFn: async (url, init) => {
           try {
-            const res = await fetch(url, init);
+            const res = await activeFetch(url, init);
             const parsed = (await res.clone().json()) as { error?: unknown; result?: unknown };
             if (!res.ok || "error" in parsed || typeof parsed?.result !== "string") failed = true;
             return res;
@@ -109,10 +137,18 @@ export function ZeroCustodyInspector(props: {
         },
         maxIndex,
         chains: ["bnb"],
-        rpcs: { bnb: useDirectRpc ? BSC_PUBLIC_RPCS[0] : `${SOLVER_URL}/v1/rpc-proxy/bnb` },
+        rpcs: { bnb: targetRpcUrl },
       });
       setScan(failed ? null : report);
-      if (failed) setScanError("BNB Chain did not answer every read. Scan again.");
+      setScanUsedNym(!failed && useNymTransport);
+      setScanExitIp(!failed && useNymTransport ? exitIpForScan : null);
+      if (failed) {
+        setScanError(
+          useNymTransport
+            ? "BNB Chain did not answer every read over Nym Mixnet. Scan again."
+            : "BNB Chain did not answer every read. Scan again.",
+        );
+      }
     } catch (err) {
       setScanError((err as Error).message);
     } finally {
@@ -415,20 +451,30 @@ export function ZeroCustodyInspector(props: {
             <button
               type="button"
               role="tab"
-              aria-selected={!useDirectRpc}
-              className={`ep-rpc-btn ${!useDirectRpc ? "active" : ""}`}
-              onClick={() => handleRpcMode(false)}
+              aria-selected={rpcMode === "proxy"}
+              className={`ep-rpc-btn ${rpcMode === "proxy" ? "active" : ""}`}
+              onClick={() => handleRpcMode("proxy")}
             >
               Proxy RPC
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={useDirectRpc}
-              className={`ep-rpc-btn ${useDirectRpc ? "active" : ""}`}
-              onClick={() => handleRpcMode(true)}
+              aria-selected={rpcMode === "direct"}
+              className={`ep-rpc-btn ${rpcMode === "direct" ? "active" : ""}`}
+              onClick={() => handleRpcMode("direct")}
             >
               Direct BSC RPC
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rpcMode === "nym"}
+              className={`ep-rpc-btn ${rpcMode === "nym" ? "active" : ""}`}
+              data-testid="rpc-mode-nym"
+              onClick={() => handleRpcMode("nym")}
+            >
+              Nym Mixnet
             </button>
           </div>
         </div>
@@ -471,19 +517,27 @@ export function ZeroCustodyInspector(props: {
           </ul>
         </div>
         <div className="zc-scan">
-          <p className={scanError ? "zc-note is-warn" : "zc-note"} role={scanError ? "alert" : undefined}>
+          <p className={scanError ? "zc-note is-warn" : "zc-note"} role={scanError ? "alert" : undefined} data-testid="zc-scan-note">
             {scanError ??
               (scan && !scanning
-                ? `Checked ${scan.allDerivedCount} addresses. ${scan.nonZeroWallets.length} hold a BNB balance.`
-                : useDirectRpc
-                  ? "Reads a public BSC node, which sees your IP and these wallets."
-                  : "Reads through the solver, so public BSC nodes never see your IP.")}
+                ? scanUsedNym
+                  ? `Checked ${scan.allDerivedCount} addresses via Nym${scanExitIp ? ` (Exit ${scanExitIp})` : ""}. ${scan.nonZeroWallets.length} hold a BNB balance.`
+                  : `Checked ${scan.allDerivedCount} addresses. ${scan.nonZeroWallets.length} hold a BNB balance.`
+                : rpcMode === "nym"
+                  ? "Reads public BSC RPC through Nym 3-hop mixnet — neither BSC nodes nor our solver see your IP."
+                  : rpcMode === "direct"
+                    ? isNymActive()
+                      ? "Direct BSC RPC is also routed over Nym while Mixnet is active."
+                      : "Reads a public BSC node, which sees your IP and these wallets."
+                    : "Reads through the solver, so public BSC nodes never see your IP.")}
           </p>
-          <button type="button" className="ep-scan-cta" disabled={scanning} onClick={runSovereignExitScan}>
+          <button type="button" className="ep-scan-cta" data-testid="zc-scan-cta" disabled={scanning} onClick={runSovereignExitScan}>
             {!props.session
               ? "Login to Scan Derived BNB Chain Wallets"
               : scanning
-                ? "Scanning BNB Chain wallets..."
+                ? rpcMode === "nym" && !isNymReady()
+                  ? "Connecting Nym & scanning BNB wallets..."
+                  : "Scanning BNB Chain wallets..."
                 : "Scan Derived BNB Chain Wallets"}
           </button>
         </div>

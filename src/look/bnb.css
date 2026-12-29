@@ -475,3 +475,301 @@
 .mvp-inline-warn {
   margin-block: 4px 12px;
 }
+
+/* ---- Nym 3-hop Mixnet header pill & status popover (monochrome glass) ---- */
+.nym-pill-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.nym-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font: 600 13px/1 var(--font-ui);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 160ms var(--ease-out);
+}
+
+.nym-pill:hover {
+  background: var(--bg-raised-2);
+  color: var(--text-1);
+}
+
+.nym-pill:active {
+  transform: scale(0.97);
+}
+
+.nym-pill.is-connecting {
+  color: var(--text-1);
+}
+
+.nym-pill.is-ready {
+  background: rgba(244, 244, 242, 0.14);
+  color: var(--text-1);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 244, 242, 0.24),
+    inset 0 0 0 0.5px rgba(244, 244, 242, 0.22);
+}
+
+.nym-pill.is-ready:hover {
+  background: rgba(244, 244, 242, 0.2);
+}
+
+.nym-pill.is-error {
+  color: #ffb4ac;
+  box-shadow: inset 0 0 0 1px rgba(255, 93, 77, 0.38);
+}
+
+.nym-pill-label-short {
+  display: none;
+}
+
+.nym-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 120;
+  width: min(328px, calc(100vw - 24px));
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(20, 20, 22, 0.94);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  animation: lookIn 150ms ease;
+}
+
+.nym-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.nym-pop-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+
+.nym-pop-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(244, 244, 242, 0.09);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.nym-pop-close:hover {
+  background: rgba(244, 244, 242, 0.16);
+  color: var(--text-1);
+}
+
+.nym-pop-rows {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.nym-pop-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.nym-pop-rows > div + div {
+  border-top: 1px solid rgba(244, 244, 242, 0.07);
+}
+
+.nym-pop-rows dt {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.nym-pop-rows dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-1);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nym-pop-error {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 93, 77, 0.12);
+  color: #ffb4ac;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.nym-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.nym-pop-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--on-paper);
+  font: 600 13px/1 var(--font-ui);
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 160ms var(--ease-out);
+}
+
+.nym-pop-btn:hover:not(:disabled) {
+  background: #fff;
+}
+
+.nym-pop-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.nym-pop-btn.is-secondary {
+  background: rgba(244, 244, 242, 0.11);
+  color: var(--text-1);
+}
+
+.nym-pop-btn.is-secondary:hover:not(:disabled) {
+  background: rgba(244, 244, 242, 0.18);
+}
+
+.nym-pop-scope {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+/* ---- AI / CLI dock Nym Mixnet toggle ---- */
+.agent-dock-controls {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agent-dock-nym-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(244, 244, 242, 0.09);
+  color: var(--text-2);
+  font: 600 12.5px/1 var(--font-ui);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.agent-dock-nym-toggle:hover {
+  background: rgba(244, 244, 242, 0.15);
+  color: var(--text-1);
+}
+
+.agent-dock-nym-toggle.active {
+  background: var(--paper);
+  color: var(--on-paper);
+}
+
+/* Keep "Recovery Scanner" on one clean line beside the 3-way RPC toggle */
+.zc-find .zc-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .ep-rpc-toggle {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ep-rpc-btn,
+  .ep-rpc-btn.active {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .nym-pill-label-full {
+    display: none;
+  }
+  .nym-pill-label-short {
+    display: inline;
+  }
+  .nym-pill {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .nym-popover {
+    position: fixed;
+    top: calc(var(--topbar-h) + 8px);
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
+@media (max-width: 440px) {
+  .topbar:has(.topbar-logout-btn) .nym-pill {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar:has(.topbar-logout-btn) .nym-pill-label-short {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .topbar:has(.topbar-logout-btn) .nym-pill {
+    width: 32px;
+    height: 32px;
+  }
+}

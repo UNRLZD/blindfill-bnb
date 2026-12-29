@@ -9,7 +9,10 @@ import { DotEnclaveRing, InteractiveNearDots } from "./UnrlzdDotArt.js";
 import "../styles/poc.css";
 
 const RAW_SNIPPET = `import { BlindFillClient, deriveFarAccount, deriveFreshWallet } from "@unrlzd/blindfill";
+import { createMixFetch } from "@nymproject/mix-fetch"; // optional 3-hop Nym Mixnet
 
+const fetchFn = await createMixFetch({ clientId: "my-bnb-app" }); // or standard fetch
+const client = new BlindFillClient({ solverUrl: "https://solver.unrealized.trade", fetchFn });
 const far = deriveFarAccount(deviceRoot);
 const freshW = deriveFreshWallet(deviceRoot, "bnb", tradeIndex);
 
@@ -54,12 +57,13 @@ const BNB_VENUES: readonly DestinationVenue[] = [
 ];
 
 const LIVE_SPECS = [
+  { label: "Nym Mixnet (Layer 0)", value: "Optional 3-hop Sphinx tunnel (@nymproject/mix-fetch, fail-closed)" },
   { label: "Enclave", value: "Attested Intel TDX Enclave (Phala dstack) live on mainnet" },
   { label: "Four.meme Curve", value: "TokenManager2 (0x5c95…762b) + Helper3 bonding-curve fills" },
   { label: "PancakeSwap & Flap", value: "V2/V3 SmartRouter for graduated Four.meme, Flap & BSC tokens" },
   { label: "Settlement", value: "$0.000 private intents.far fee · 0 public deposit links" },
   { label: "Sell Guards", value: "Local ABI decode of approve, sellToken, PCS V2 & V3 multicall" },
-  { label: "Developer SDK", value: "@unrlzd/blindfill@0.2.0 + bottom-right AI / CLI dock" },
+  { label: "Developer SDK", value: "@unrlzd/blindfill@0.2.5 (--nym CLI) + bottom-right AI / CLI dock" },
 ] as const;
 
 const THREAT_MODEL_SPECS = [
@@ -81,7 +85,7 @@ const THREAT_MODEL_SPECS = [
   },
   {
     label: "RPC Metadata",
-    value: "Default /api/v1/rpc-proxy/bnb hides your IP from BSC nodes; Direct RPC optional",
+    value: "Solver proxy default, Direct BSC optional, or Nym 3-hop Mixnet (hides IP from both)",
   },
   {
     label: "Resting Custody",
@@ -614,7 +618,7 @@ export function SdkPreviewTab(props: {
                 <Code2 size={17} className="ep-ico-light" strokeWidth={2} aria-hidden="true" />
                 <span className="num" style={{ fontSize: 11.5, color: "#d4d4d2" }}>@unrlzd/blindfill</span>
               </span>
-              <span className="ep-state-text num">7.7 KB gzip</span>
+              <span className="ep-state-text num">12.5 KB gzip</span>
             </div>
             <div className="ep-pillar-title">Open SDK Distribution</div>
             <p className="ep-pillar-copy">
@@ -630,7 +634,7 @@ export function SdkPreviewTab(props: {
           <div className="ep-pane-head">
             <span className="ep-pane-title">
               <span>@unrlzd/blindfill</span>
-              <span className="ep-state-text num">7.7 KB gzip · MIT / Apache-2.0</span>
+              <span className="ep-state-text num">12.5 KB gzip · MIT / Apache-2.0</span>
             </span>
             <button
               type="button"
@@ -654,7 +658,19 @@ export function SdkPreviewTab(props: {
                   <span className="syn-fn">BlindFillClient</span>, <span className="syn-fn">deriveFarAccount</span>,{" "}
                   <span className="syn-fn">deriveFreshWallet</span> {"} "}
                   <span className="syn-kw">from</span> <span className="syn-str">&quot;@unrlzd/blindfill&quot;</span>;
+                  {"\n"}
+                  <span className="syn-kw">import</span> {"{ "}
+                  <span className="syn-fn">createMixFetch</span> {"} "}
+                  <span className="syn-kw">from</span> <span className="syn-str">&quot;@nymproject/mix-fetch&quot;</span>;
                   {"\n\n"}
+                  <span className="syn-kw">const</span> fetchFn = <span className="syn-kw">await</span>{" "}
+                  <span className="syn-fn">createMixFetch</span>({"{"} <span className="syn-key">clientId</span>:{" "}
+                  <span className="syn-str">&quot;my-bnb-app&quot;</span> {"}"});
+                  {"\n"}
+                  <span className="syn-kw">const</span> client = <span className="syn-kw">new</span>{" "}
+                  <span className="syn-fn">BlindFillClient</span>({"{"} <span className="syn-key">solverUrl</span>:{" "}
+                  <span className="syn-str">&quot;https://solver.unrealized.trade&quot;</span>, fetchFn {"}"});
+                  {"\n"}
                   <span className="syn-kw">const</span> far = <span className="syn-fn">deriveFarAccount</span>(deviceRoot);
                   {"\n"}
                   <span className="syn-kw">const</span> freshW = <span className="syn-fn">deriveFreshWallet</span>(deviceRoot,{" "}

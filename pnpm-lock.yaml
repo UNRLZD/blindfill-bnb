@@ -18,8 +18,8 @@ importers:
         specifier: 3.1.2
         version: 3.1.2
       '@unrlzd/blindfill':
-        specifier: 0.2.5
-        version: 0.2.5(@nymproject/mix-fetch@3.1.2)
+        specifier: 0.2.8
+        version: 0.2.8(@nymproject/mix-fetch@3.1.2)
       klinecharts:
         specifier: 10.0.3
         version: 10.0.3
@@ -514,8 +514,8 @@ packages:
   '@types/react@19.3.4':
     resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
 
-  '@unrlzd/blindfill@0.2.5':
-    resolution: {integrity: sha512-+D9UIkzo2XGC0HSkDxj/JhZ4kFtp+mZ9ayQP58kpWQBq2xjNFoIjCh7drYY4mJnTyZCjXHP3kgU7lEVt1prF+A==}
+  '@unrlzd/blindfill@0.2.8':
+    resolution: {integrity: sha512-cTNlEqfAFkhWJeAMtaSbixkJraLecxH9ANgfCnF8eNp8kvlqMUIuc5vvxMlQs2HNUnzxEDS5Bp5tpy27o/iVuQ==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -1246,7 +1246,7 @@ snapshots:
     dependencies:
       csstype: 3.2.4
 
-  '@unrlzd/blindfill@0.2.5(@nymproject/mix-fetch@3.1.2)':
+  '@unrlzd/blindfill@0.2.8(@nymproject/mix-fetch@3.1.2)':
     dependencies:
       '@noble/curves': 2.5.1
       '@noble/hashes': 2.5.1
